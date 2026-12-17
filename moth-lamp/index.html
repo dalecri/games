@@ -1,0 +1,1307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>MOTH LAMP</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #111327;
+    font-family: "Courier New", ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: #f4ead2;
+    touch-action: none;
+  }
+  canvas { display: block; width: 100%; height: 100%; }
+
+  /* Minimal corner HUD */
+  #hud {
+    position: fixed; top: 14px; left: 16px;
+    display: flex; flex-direction: column; gap: 6px;
+    pointer-events: none;
+    text-shadow: 0 2px 6px rgba(0,0,0,0.65);
+    z-index: 10;
+  }
+  .hud-row { display: flex; align-items: center; gap: 14px; font-size: 14px; letter-spacing: 0.08em; }
+  .hud-label { color: #8c95c2; font-size: 11px; margin-right: 4px; }
+  .hud-val { color: #f6ecd4; font-weight: bold; }
+  .dust-dots { display: inline-flex; gap: 6px; align-items: center; }
+  .dust-dot {
+    width: 10px; height: 10px; border-radius: 2px;
+    background: #f6ecd4; box-shadow: 0 0 8px rgba(246,236,212,0.75);
+    transition: transform 0.25s ease, opacity 0.25s ease, background 0.25s ease;
+  }
+  .dust-dot.lost { background: #303457; box-shadow: none; opacity: 0.45; transform: scale(0.75); }
+
+  /* Top-right controls */
+  #controls {
+    position: fixed; top: 14px; right: 16px;
+    display: flex; gap: 8px; z-index: 10;
+  }
+  .icon-btn {
+    background: rgba(24, 27, 56, 0.78);
+    border: 1px solid rgba(140, 149, 194, 0.35);
+    color: #d8ddf5;
+    border-radius: 6px;
+    padding: 7px 10px;
+    font-family: inherit;
+    font-size: 12px;
+    letter-spacing: 0.06em;
+    cursor: pointer;
+    backdrop-filter: blur(4px);
+    transition: background 0.15s, border-color 0.15s, transform 0.1s;
+  }
+  .icon-btn:hover { background: rgba(38, 42, 82, 0.9); border-color: rgba(246, 236, 212, 0.6); }
+  .icon-btn:active { transform: scale(0.95); }
+
+  /* Precious Flutter button */
+  #bottom-bar {
+    position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 12px;
+    z-index: 10;
+  }
+  #flutter-btn {
+    position: relative;
+    background: linear-gradient(180deg, rgba(64, 78, 138, 0.92), rgba(34, 41, 82, 0.95));
+    border: 1px solid rgba(190, 214, 255, 0.65);
+    color: #f4f7ff;
+    padding: 10px 22px;
+    border-radius: 999px;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: bold;
+    letter-spacing: 0.14em;
+    cursor: pointer;
+    box-shadow: 0 0 18px rgba(130, 175, 255, 0.28), inset 0 1px 0 rgba(255,255,255,0.28);
+    transition: transform 0.15s, box-shadow 0.2s, opacity 0.25s, border-color 0.2s;
+  }
+  #flutter-btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 0 26px rgba(155, 200, 255, 0.45), inset 0 1px 0 rgba(255,255,255,0.4);
+  }
+  #flutter-btn.armed {
+    background: linear-gradient(180deg, #9ec5ff, #5d86d6);
+    color: #0f1328;
+    border-color: #ffffff;
+    box-shadow: 0 0 30px rgba(158, 197, 255, 0.8);
+  }
+  #flutter-btn:disabled {
+    opacity: 0.35; cursor: default; box-shadow: none;
+  }
+
+  /* Wait button for touch convenience */
+  #wait-btn {
+    background: rgba(24, 27, 56, 0.78);
+    border: 1px solid rgba(140, 149, 194, 0.35);
+    color: #d8ddf5;
+    padding: 10px 16px;
+    border-radius: 999px;
+    font-family: inherit;
+    font-size: 12px;
+    letter-spacing: 0.1em;
+    cursor: pointer;
+    transition: background 0.15s, transform 0.1s;
+  }
+  #wait-btn:hover { background: rgba(38, 42, 82, 0.9); }
+  #wait-btn:active { transform: scale(0.95); }
+
+  /* First-run hint */
+  #hint {
+    position: fixed; bottom: 70px; left: 50%; transform: translateX(-50%);
+    font-size: 12px; letter-spacing: 0.08em;
+    color: rgba(226, 232, 255, 0.78);
+    pointer-events: none;
+    text-align: center;
+    white-space: nowrap;
+    text-shadow: 0 2px 6px rgba(0,0,0,0.8);
+    transition: opacity 0.8s ease;
+    z-index: 9;
+  }
+  #hint.hidden { opacity: 0; }
+
+  /* Minimal game over overlay */
+  #gameover {
+    position: fixed; inset: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+    background: rgba(12, 13, 29, 0.72);
+    backdrop-filter: blur(5px);
+    z-index: 20;
+    opacity: 0; pointer-events: none;
+    transition: opacity 0.35s ease;
+  }
+  #gameover.show { opacity: 1; pointer-events: auto; }
+  #gameover h1 { font-size: 28px; letter-spacing: 0.22em; color: #f6ecd4; font-weight: normal; }
+  .go-stats { display: flex; gap: 24px; font-size: 14px; color: #b7c0ea; letter-spacing: 0.08em; }
+  .go-stats b { color: #f6ecd4; }
+  #restart-btn {
+    margin-top: 8px;
+    background: #f6ecd4; color: #14172f;
+    border: none; border-radius: 999px;
+    padding: 12px 28px; font-family: inherit;
+    font-size: 13px; font-weight: bold; letter-spacing: 0.16em;
+    cursor: pointer;
+    box-shadow: 0 0 24px rgba(246, 236, 212, 0.35);
+  }
+  #restart-btn:hover { background: #ffffff; }
+</style>
+</head>
+<body>
+
+<canvas id="game"></canvas>
+
+<div id="hud">
+  <div class="hud-row">
+    <div><span class="hud-label">STREET</span><span class="hud-val" id="val-street">1</span></div>
+    <div><span class="hud-label">SCORE</span><span class="hud-val" id="val-score">0</span></div>
+    <div><span class="hud-label">BEST</span><span class="hud-val" id="val-best">0</span></div>
+  </div>
+  <div class="hud-row">
+    <div class="dust-dots" id="dust-dots"></div>
+    <div><span class="hud-label">TURN</span><span class="hud-val" id="val-turn">0</span>/<span id="val-par">0</span></div>
+  </div>
+</div>
+
+<div id="controls">
+  <button class="icon-btn" id="mute-btn" title="Toggle Sound">SFX ON</button>
+</div>
+
+<div id="hint">Tap adjacent tile · Hold to preview · Space wait · F flutter</div>
+
+<div id="bottom-bar">
+  <button id="wait-btn">WAIT</button>
+  <button id="flutter-btn">FLUTTER [F]</button>
+</div>
+
+<div id="gameover">
+  <h1>WING-DUST GONE</h1>
+  <div class="go-stats">
+    <div>SCORE <b id="go-score">0</b></div>
+    <div>STREET <b id="go-street">1</b></div>
+    <div>BEST <b id="go-best">0</b></div>
+  </div>
+  <button id="restart-btn">RETRY [R]</button>
+</div>
+
+<script>
+// ============================================================================
+//  MOTH LAMP — ALL MAIN KNOBS (easy to tweak!)
+// ============================================================================
+const CONFIG = {
+  // Grid dimensions (7 wide x 9 deep)
+  GRID_W: 7,
+  GRID_H: 9,
+
+  // Starting wing-dust (lives)
+  MAX_DUST: 3,
+
+  // Scoring values
+  SCORE_STREET: 100,
+  SCORE_POLLEN: 10,
+  SCORE_PAR_BONUS: 50,
+  SCORE_DUST_BONUS: 25,
+
+  // Animation durations (in milliseconds)
+  MOVE_MS: 190,
+  PULL_MS: 170,
+  FLUTTER_MS: 260,
+  SCORCH_MS: 360,
+  CROSS_MS: 950,
+
+  // Streetlamp cycle patterns (1 = ON, 0 = OFF)
+  CYCLES: [
+    [1, 0, 0],
+    [1, 0, 0, 0],
+    [1, 1, 0],
+    [1, 0, 1, 0],
+    [1, 1, 0, 0],
+    [0, 1, 0, 0],
+    [0, 0, 1, 0],
+    [1, 1, 1, 0],
+  ],
+
+  // Dusk pixel palette
+  COLORS: {
+    skyTop:      '#0c0e21',
+    skyMid:      '#171a38',
+    skyBot:      '#22234a',
+    tileA:       '#282a4c',
+    tileB:       '#232544',
+    tileSideL:   '#181933',
+    tileSideR:   '#121328',
+    tileBorder:  '#353863',
+    moonTile:    '#4b6296',
+    moonGlow:    '#9ec5ff',
+    lampBase:    '#3b3d5c',
+    lampPole:    '#1d1f36',
+    lampOn:      '#ffb347',
+    lampCore:    '#fff0b8',
+    lampOff:     '#474a6b',
+    lightPool:   'rgba(255, 173, 66, 0.34)',
+    lightBorder: 'rgba(255, 196, 98, 0.72)',
+    previewLit:  'rgba(255, 150, 56, 0.42)',
+    previewSafe: 'rgba(158, 197, 255, 0.32)',
+    pullArrow:   '#ff8c42',
+    mothBody:    '#f6ecd4',
+    mothWing:    '#efe2c2',
+    mothShade:   '#c9b892',
+    pollen:      '#ffe28a',
+  },
+
+  // localStorage keys
+  KEY_BEST_SCORE: 'mothlamp_best_score_v1',
+  KEY_BEST_STREET: 'mothlamp_best_street_v1',
+  KEY_HINT_SEEN: 'mothlamp_hint_seen_v1',
+};
+
+// ============================================================================
+//  TINY WEBAUDIO SYNTH (optional, no external files)
+// ============================================================================
+let audioCtx = null;
+let muted = false;
+
+function ensureAudio() {
+  if (!audioCtx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) audioCtx = new AC();
+  }
+  if (audioCtx && audioCtx.state === 'suspended') {
+    audioCtx.resume().catch(() => {});
+  }
+}
+
+function blip(freq, endFreq, dur, type = 'sine', gain = 0.06) {
+  if (muted || !audioCtx) return;
+  try {
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    if (endFreq !== freq) osc.frequency.exponentialRampToValueAtTime(endFreq, now + dur);
+    g.gain.setValueAtTime(gain, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    osc.connect(g);
+    g.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + dur + 0.02);
+  } catch (_) {}
+}
+
+const sfx = {
+  step:    () => blip(360, 480, 0.07, 'triangle', 0.045),
+  wait:    () => blip(240, 200, 0.08, 'sine', 0.03),
+  flutter: () => { blip(520, 880, 0.14, 'triangle', 0.06); setTimeout(() => blip(680, 1020, 0.14, 'sine', 0.04), 60); },
+  pull:    () => blip(210, 130, 0.14, 'sawtooth', 0.035),
+  scorch:  () => { blip(180, 60, 0.25, 'sawtooth', 0.08); blip(420, 120, 0.18, 'square', 0.04); },
+  pollen:  () => blip(720, 1120, 0.12, 'sine', 0.055),
+  cross:   () => { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => blip(f, f * 1.04, 0.22, 'triangle', 0.055), i * 85)); },
+  click:   () => blip(600, 500, 0.04, 'square', 0.025),
+};
+
+// ============================================================================
+//  CANVAS & ISOMETRIC PROJECTION
+// ============================================================================
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+let viewW = 800, viewH = 600, dpr = 1;
+let tileW = 72, tileH = 36, originX = 400, originY = 120;
+
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  viewW = window.innerWidth;
+  viewH = window.innerHeight;
+  canvas.width = Math.floor(viewW * dpr);
+  canvas.height = Math.floor(viewH * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  // Fit 7x9 isometric diamond cleanly with generous padding for HUD & lamps
+  const maxW = viewW * 0.9;
+  const maxH = viewH * 0.62;
+  const spanTiles = (CONFIG.GRID_W + CONFIG.GRID_H) / 2;
+  tileW = Math.floor(Math.min(maxW / spanTiles, (maxH / spanTiles) * 2, 92));
+  tileH = Math.floor(tileW / 2);
+
+  // Center the grid vertically, slightly lower to give room for tall lamp poles
+  const totalH = (CONFIG.GRID_W + CONFIG.GRID_H) * (tileH / 2);
+  originX = viewW / 2;
+  originY = (viewH - totalH) / 2 + 12;
+}
+window.addEventListener('resize', resize);
+
+// Grid (x, y) -> Screen (sx, sy) at the center top of the tile
+function gridToScreen(gx, gy) {
+  return {
+    x: originX + (gx - gy) * (tileW / 2),
+    y: originY + (gx + gy) * (tileH / 2),
+  };
+}
+
+// Screen (sx, sy) -> closest integer Grid (gx, gy) or null if outside
+function screenToGrid(sx, sy) {
+  const dx = sx - originX;
+  const dy = sy - originY;
+  const gx = (dx / (tileW / 2) + dy / (tileH / 2)) / 2;
+  const gy = (dy / (tileH / 2) - dx / (tileW / 2)) / 2;
+  const ix = Math.floor(gx + 0.5);
+  const iy = Math.floor(gy + 0.5);
+  if (ix < 0 || ix >= CONFIG.GRID_W || iy < 0 || iy >= CONFIG.GRID_H) return null;
+  return { x: ix, y: iy };
+}
+
+// ============================================================================
+//  GAME STATE
+// ============================================================================
+const state = {
+  street: 1,
+  score: 0,
+  bestScore: Number(localStorage.getItem(CONFIG.KEY_BEST_SCORE) || 0),
+  bestStreet: Number(localStorage.getItem(CONFIG.KEY_BEST_STREET) || 0),
+  dust: CONFIG.MAX_DUST,
+  turn: 0,
+  par: 8,
+  flutterLeft: true,
+  flutterArmed: false,
+  gameOver: false,
+  hintHidden: localStorage.getItem(CONFIG.KEY_HINT_SEEN) === '1',
+
+  // Moth grid position & visual interpolation
+  moth: { x: 3, y: 8 },
+  mothVis: { x: 3, y: 8, z: 0, angle: 0, scale: 1 },
+  scorchFlicker: 0,
+
+  // Moon goal at top edge
+  goal: { x: 3, y: 0 },
+
+  // Streetlamps: { x, y, radius, cycle, phase }
+  lamps: [],
+  // Pollen motes: { x, y, collected }
+  pollen: [],
+  // Stars in dusk sky
+  stars: [],
+  // Particles (sparks, pollen bursts, moon motes)
+  particles: [],
+  // Floating score popups
+  popups: [],
+
+  // Pointer preview
+  hoverTile: null,
+
+  // Animation queue
+  anim: null,
+  locked: false,
+};
+
+// Generate subtle sky stars once
+for (let i = 0; i < 42; i++) {
+  state.stars.push({
+    x: Math.random(),
+    y: Math.random() * 0.55,
+    r: Math.random() < 0.75 ? 1 : 2,
+    tw: Math.random() * Math.PI * 2,
+  });
+}
+
+// ============================================================================
+//  GAME RULES & HELPERS
+// ============================================================================
+function gcd(a, b) { return b === 0 ? a : gcd(b, a % b); }
+function lcm(a, b) { return (a * b) / gcd(a, b); }
+
+function isLampOn(lamp, t) {
+  const idx = (t + lamp.phase) % lamp.cycle.length;
+  return lamp.cycle[idx] === 1;
+}
+
+function hasLampAt(x, y) {
+  return state.lamps.some(l => l.x === x && l.y === y);
+}
+
+// Returns true if tile (x, y) is lit by any lamp at turn t
+function isTileLit(x, y, lamps, t) {
+  for (const l of lamps) {
+    if (!isLampOn(l, t)) continue;
+    const dist = Math.max(Math.abs(x - l.x), Math.abs(y - l.y));
+    if (dist <= l.radius) return true;
+  }
+  return false;
+}
+
+// Compute pull destination when ending turn at (x, y) with lamps at turn t
+// Adjacent (Chebyshev distance 1) to a lit lamp pulls the moth 1 tile toward it.
+function computePull(x, y, lamps, t) {
+  let bestLamp = null;
+  for (const l of lamps) {
+    if (!isLampOn(l, t)) continue;
+    const dx = l.x - x;
+    const dy = l.y - y;
+    const dist = Math.max(Math.abs(dx), Math.abs(dy));
+    if (dist === 1) {
+      bestLamp = l;
+      break;
+    }
+  }
+  if (!bestLamp) return { x, y, pulled: false };
+  const tx = x + Math.sign(bestLamp.x - x);
+  const ty = y + Math.sign(bestLamp.y - y);
+  // Don't pull inside the lamp post itself; stop on the lamp's lit edge
+  if (lamps.some(l => l.x === tx && l.y === ty)) {
+    return { x, y, pulled: false, pullLamp: bestLamp };
+  }
+  return { x: tx, y: ty, pulled: true, pullLamp: bestLamp };
+}
+
+// Check if a move from (mx, my) to (tx, ty) is legal
+function getMoveType(tx, ty) {
+  const dx = tx - state.moth.x;
+  const dy = ty - state.moth.y;
+  const adx = Math.abs(dx), ady = Math.abs(dy);
+  if (hasLampAt(tx, ty)) return null;
+
+  if (state.flutterArmed) {
+    // Flutter: exactly 2 tiles in a straight line (8 directions)
+    const straight = (adx === 2 && ady === 0) || (adx === 0 && ady === 2) || (adx === 2 && ady === 2);
+    if (!straight) return null;
+    // Also ensure destination is in bounds
+    return 'flutter';
+  }
+  if (adx === 0 && ady === 0) return 'wait';
+  if (adx <= 1 && ady <= 1) return 'step';
+  return null;
+}
+
+// ============================================================================
+//  GUARANTEED SAFE ROUTE SOLVER (BFS over x, y, t % LCM)
+// ============================================================================
+function solvePar(start, goal, lamps) {
+  const W = CONFIG.GRID_W, H = CONFIG.GRID_H;
+  const period = lamps.reduce((acc, l) => lcm(acc, l.cycle.length), 1);
+  const capPeriod = Math.min(period, 24);
+  const occupied = new Set(lamps.map(l => `${l.x},${l.y}`));
+
+  const visited = new Set();
+  const q = [{ x: start.x, y: start.y, t: 0 }];
+  visited.add(`${start.x},${start.y},0`);
+
+  const dirs = [
+    [0,0],[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]
+  ];
+
+  let head = 0;
+  while (head < q.length) {
+    const cur = q[head++];
+    if (cur.t > 45) return null; // Too long, regenerate street
+    const nextT = cur.t + 1;
+
+    for (const [dx, dy] of dirs) {
+      const nx = cur.x + dx;
+      const ny = cur.y + dy;
+      if (nx < 0 || nx >= W || ny < 0 || ny >= H) continue;
+      if (occupied.has(`${nx},${ny}`)) continue;
+
+      const pulled = computePull(nx, ny, lamps, nextT);
+      const fx = pulled.x, fy = pulled.y;
+      if (isTileLit(fx, fy, lamps, nextT)) continue;
+
+      if (fx === goal.x && fy === goal.y) {
+        return nextT;
+      }
+
+      const key = `${fx},${fy},${nextT % capPeriod}`;
+      if (!visited.has(key)) {
+        visited.add(key);
+        q.push({ x: fx, y: fy, t: nextT });
+      }
+    }
+  }
+  return null;
+}
+
+// ============================================================================
+//  STREET GENERATOR
+// ============================================================================
+function generateStreet(streetNum) {
+  const W = CONFIG.GRID_W, H = CONFIG.GRID_H;
+  const start = { x: Math.floor(W / 2), y: H - 1 };
+  const goal = { x: Math.floor(Math.random() * (W - 2)) + 1, y: 0 };
+
+  // Difficulty scales smoothly
+  const lampCount = Math.min(2 + Math.floor((streetNum + 1) / 1.4), 7);
+  const allowR2 = streetNum >= 3;
+
+  let lamps = [];
+  let par = null;
+
+  for (let attempt = 0; attempt < 60; attempt++) {
+    lamps = [];
+    const used = new Set([`${start.x},${start.y}`, `${goal.x},${goal.y}`]);
+
+    for (let i = 0; i < lampCount; i++) {
+      for (let tries = 0; tries < 25; tries++) {
+        const lx = Math.floor(Math.random() * W);
+        const ly = 1 + Math.floor(Math.random() * (H - 2));
+        const key = `${lx},${ly}`;
+        if (used.has(key)) continue;
+        // Keep lamps slightly spaced so street looks intentional
+        if (lamps.some(l => Math.abs(l.x - lx) + Math.abs(l.y - ly) < 2)) continue;
+
+        const cycle = CONFIG.CYCLES[Math.floor(Math.random() * CONFIG.CYCLES.length)];
+        const phase = Math.floor(Math.random() * cycle.length);
+        const radius = (allowR2 && i === 0 && Math.random() < 0.45) ? 2 : 1;
+
+        used.add(key);
+        lamps.push({ x: lx, y: ly, radius, cycle, phase });
+        break;
+      }
+    }
+
+    par = solvePar(start, goal, lamps);
+    if (par !== null && par >= H - 1 && par <= 22) {
+      break;
+    }
+  }
+
+  // Fallback guaranteed simple street if RNG was unlucky
+  if (par === null) {
+    lamps = [
+      { x: 2, y: 5, radius: 1, cycle: [1, 0, 0], phase: 0 },
+      { x: 4, y: 3, radius: 1, cycle: [1, 0, 0], phase: 1 },
+    ];
+    par = solvePar(start, goal, lamps) || 8;
+  }
+
+  // Place 2-3 pollen motes on empty non-goal tiles
+  const pollen = [];
+  const pollenCount = 2 + (streetNum % 2);
+  const usedP = new Set(lamps.map(l => `${l.x},${l.y}`));
+  usedP.add(`${start.x},${start.y}`);
+  usedP.add(`${goal.x},${goal.y}`);
+
+  for (let i = 0; i < pollenCount; i++) {
+    for (let t = 0; t < 20; t++) {
+      const px = Math.floor(Math.random() * W);
+      const py = 1 + Math.floor(Math.random() * (H - 2));
+      const k = `${px},${py}`;
+      if (usedP.has(k)) continue;
+      usedP.add(k);
+      pollen.push({ x: px, y: py, collected: false });
+      break;
+    }
+  }
+
+  state.moth = { x: start.x, y: start.y };
+  state.mothVis = { x: start.x, y: start.y, z: 0, angle: 0, scale: 1 };
+  state.goal = goal;
+  state.lamps = lamps;
+  state.pollen = pollen;
+  state.turn = 0;
+  state.par = par;
+  state.flutterLeft = true;
+  state.flutterArmed = false;
+  state.hoverTile = null;
+  state.particles = [];
+  updateHUD();
+}
+
+// ============================================================================
+//  PARTICLES & POPUPS
+// ============================================================================
+function spawnSparks(gx, gy, color, count = 12) {
+  const p = gridToScreen(gx, gy);
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const sp = 40 + Math.random() * 90;
+    state.particles.push({
+      x: p.x, y: p.y - 10,
+      vx: Math.cos(a) * sp,
+      vy: Math.sin(a) * sp - 45,
+      life: 1,
+      decay: 1.8 + Math.random() * 1.4,
+      size: 2 + Math.random() * 2.5,
+      color,
+    });
+  }
+}
+
+function addPopup(gx, gy, text, color = '#ffe28a') {
+  const p = gridToScreen(gx, gy);
+  state.popups.push({ x: p.x, y: p.y - 26, text, color, life: 1 });
+}
+
+// ============================================================================
+//  HUD & STORAGE
+// ============================================================================
+function updateHUD() {
+  document.getElementById('val-street').textContent = state.street;
+  document.getElementById('val-score').textContent = state.score;
+  document.getElementById('val-best').textContent = Math.max(state.bestScore, state.score);
+  document.getElementById('val-turn').textContent = state.turn;
+  document.getElementById('val-par').textContent = state.par;
+
+  const dots = document.getElementById('dust-dots');
+  dots.innerHTML = '';
+  for (let i = 0; i < CONFIG.MAX_DUST; i++) {
+    const d = document.createElement('div');
+    d.className = 'dust-dot' + (i >= state.dust ? ' lost' : '');
+    dots.appendChild(d);
+  }
+
+  const fBtn = document.getElementById('flutter-btn');
+  fBtn.disabled = !state.flutterLeft || state.gameOver || state.locked;
+  fBtn.classList.toggle('armed', state.flutterArmed && state.flutterLeft);
+
+  document.getElementById('hint').classList.toggle('hidden', state.hintHidden);
+}
+
+function saveBest() {
+  if (state.score > state.bestScore) {
+    state.bestScore = state.score;
+    localStorage.setItem(CONFIG.KEY_BEST_SCORE, String(state.bestScore));
+  }
+  if (state.street > state.bestStreet) {
+    state.bestStreet = state.street;
+    localStorage.setItem(CONFIG.KEY_BEST_STREET, String(state.bestStreet));
+  }
+}
+
+function showGameOver() {
+  state.gameOver = true;
+  saveBest();
+  document.getElementById('go-score').textContent = state.score;
+  document.getElementById('go-street').textContent = state.street;
+  document.getElementById('go-best').textContent = state.bestScore;
+  document.getElementById('gameover').classList.add('show');
+  updateHUD();
+}
+
+function restartGame() {
+  ensureAudio();
+  sfx.click();
+  state.street = 1;
+  state.score = 0;
+  state.dust = CONFIG.MAX_DUST;
+  state.gameOver = false;
+  state.locked = false;
+  state.anim = null;
+  document.getElementById('gameover').classList.remove('show');
+  generateStreet(1);
+}
+
+// ============================================================================
+//  TURN EXECUTION & ANIMATION
+// ============================================================================
+function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
+function easeInOutQuad(t) { return t < 0.5 ? 2*t*t : 1 - Math.pow(-2*t+2, 2)/2; }
+
+function attemptMove(tx, ty) {
+  if (state.locked || state.gameOver) return;
+  const moveType = getMoveType(tx, ty);
+  if (!moveType) return;
+
+  ensureAudio();
+  if (!state.hintHidden) {
+    state.hintHidden = true;
+    localStorage.setItem(CONFIG.KEY_HINT_SEEN, '1');
+  }
+
+  state.locked = true;
+  const from = { x: state.moth.x, y: state.moth.y };
+  const isFlutter = moveType === 'flutter';
+
+  if (isFlutter) {
+    state.flutterLeft = false;
+    state.flutterArmed = false;
+    sfx.flutter();
+  } else if (moveType === 'wait') {
+    sfx.wait();
+  } else {
+    sfx.step();
+  }
+
+  // Advance turn & lamps immediately so lighting reflects the new turn
+  state.turn++;
+  state.moth.x = tx;
+  state.moth.y = ty;
+  updateHUD();
+
+  const dur = isFlutter ? CONFIG.FLUTTER_MS : (moveType === 'wait' ? 120 : CONFIG.MOVE_MS);
+  state.anim = {
+    type: 'move',
+    start: performance.now(),
+    dur,
+    from,
+    to: { x: tx, y: ty },
+    arc: isFlutter ? 34 : (moveType === 'wait' ? 4 : 14),
+    isFlutter,
+  };
+}
+
+function resolveAfterMove(isFlutter) {
+  // Collect pollen on landed tile
+  collectPollen(state.moth.x, state.moth.y);
+
+  // Pull check (ignored by Flutter)
+  if (!isFlutter) {
+    const pull = computePull(state.moth.x, state.moth.y, state.lamps, state.turn);
+    if (pull.pulled) {
+      sfx.pull();
+      const from = { x: state.moth.x, y: state.moth.y };
+      state.moth.x = pull.x;
+      state.moth.y = pull.y;
+      state.anim = {
+        type: 'pull',
+        start: performance.now(),
+        dur: CONFIG.PULL_MS,
+        from,
+        to: { x: pull.x, y: pull.y },
+      };
+      return;
+    }
+  }
+
+  resolveFinalTile();
+}
+
+function collectPollen(x, y) {
+  for (const p of state.pollen) {
+    if (!p.collected && p.x === x && p.y === y) {
+      p.collected = true;
+      state.score += CONFIG.SCORE_POLLEN;
+      sfx.pollen();
+      spawnSparks(x, y, CONFIG.COLORS.pollen, 10);
+      addPopup(x, y, `+${CONFIG.SCORE_POLLEN}`, CONFIG.COLORS.pollen);
+      updateHUD();
+    }
+  }
+}
+
+function resolveFinalTile() {
+  collectPollen(state.moth.x, state.moth.y);
+
+  // Scorch check
+  if (isTileLit(state.moth.x, state.moth.y, state.lamps, state.turn)) {
+    state.dust = Math.max(0, state.dust - 1);
+    state.scorchFlicker = 1;
+    sfx.scorch();
+    spawnSparks(state.moth.x, state.moth.y, '#ff9a3c', 18);
+    addPopup(state.moth.x, state.moth.y, '-1 DUST', '#ff7b47');
+    updateHUD();
+
+    if (state.dust <= 0) {
+      state.anim = { type: 'die', start: performance.now(), dur: 450 };
+      return;
+    }
+  }
+
+  // Goal check
+  if (state.moth.x === state.goal.x && state.moth.y === state.goal.y) {
+    sfx.cross();
+    let bonus = CONFIG.SCORE_STREET;
+    let label = `+${CONFIG.SCORE_STREET}`;
+    if (state.turn <= state.par) {
+      bonus += CONFIG.SCORE_PAR_BONUS;
+      label += ` PAR+${CONFIG.SCORE_PAR_BONUS}`;
+    }
+    bonus += state.dust * CONFIG.SCORE_DUST_BONUS;
+    state.score += bonus;
+    saveBest();
+    addPopup(state.goal.x, state.goal.y, label, CONFIG.COLORS.moonGlow);
+    spawnSparks(state.goal.x, state.goal.y, CONFIG.COLORS.moonGlow, 22);
+    updateHUD();
+
+    state.anim = {
+      type: 'cross',
+      start: performance.now(),
+      dur: CONFIG.CROSS_MS,
+      from: { x: state.moth.x, y: state.moth.y },
+    };
+    return;
+  }
+
+  state.locked = false;
+  updateHUD();
+}
+
+// ============================================================================
+//  INPUT (Touch, Mouse, Keyboard)
+// ============================================================================
+function getPointerPos(e) {
+  const rect = canvas.getBoundingClientRect();
+  return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+}
+
+let pointerDown = false;
+
+canvas.addEventListener('pointermove', e => {
+  const pos = getPointerPos(e);
+  state.hoverTile = screenToGrid(pos.x, pos.y);
+});
+
+canvas.addEventListener('pointerdown', e => {
+  ensureAudio();
+  pointerDown = true;
+  const pos = getPointerPos(e);
+  state.hoverTile = screenToGrid(pos.x, pos.y);
+});
+
+canvas.addEventListener('pointerup', e => {
+  if (!pointerDown) return;
+  pointerDown = false;
+  const pos = getPointerPos(e);
+  const tile = screenToGrid(pos.x, pos.y);
+  if (tile) {
+    attemptMove(tile.x, tile.y);
+  }
+});
+
+canvas.addEventListener('pointerleave', () => {
+  state.hoverTile = null;
+  pointerDown = false;
+});
+
+document.getElementById('wait-btn').addEventListener('click', () => {
+  ensureAudio();
+  attemptMove(state.moth.x, state.moth.y);
+});
+
+document.getElementById('flutter-btn').addEventListener('click', () => {
+  ensureAudio();
+  if (!state.flutterLeft || state.locked || state.gameOver) return;
+  state.flutterArmed = !state.flutterArmed;
+  sfx.click();
+  updateHUD();
+});
+
+document.getElementById('mute-btn').addEventListener('click', () => {
+  muted = !muted;
+  document.getElementById('mute-btn').textContent = muted ? 'SFX OFF' : 'SFX ON';
+});
+
+document.getElementById('restart-btn').addEventListener('click', restartGame);
+
+window.addEventListener('keydown', e => {
+  if (e.key === 'r' || e.key === 'R') {
+    if (state.gameOver) restartGame();
+    return;
+  }
+  if (e.key === 'f' || e.key === 'F') {
+    if (state.flutterLeft && !state.locked && !state.gameOver) {
+      state.flutterArmed = !state.flutterArmed;
+      sfx.click();
+      updateHUD();
+    }
+    return;
+  }
+  if (e.key === ' ') {
+    e.preventDefault();
+    attemptMove(state.moth.x, state.moth.y);
+    return;
+  }
+
+  let dx = 0, dy = 0;
+  if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') dy = -1;
+  else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') dy = 1;
+  else if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') dx = -1;
+  else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') dx = 1;
+
+  if (dx !== 0 || dy !== 0) {
+    e.preventDefault();
+    const mult = state.flutterArmed ? 2 : 1;
+    const tx = state.moth.x + dx * mult;
+    const ty = state.moth.y + dy * mult;
+    if (tx >= 0 && tx < CONFIG.GRID_W && ty >= 0 && ty < CONFIG.GRID_H) {
+      attemptMove(tx, ty);
+    }
+  }
+});
+
+// ============================================================================
+//  RENDERING (Dusk Isometric Pixel Style)
+// ============================================================================
+function drawIsoDiamond(cx, cy, w, h, fill, stroke = null, lineWidth = 1) {
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - h / 2);
+  ctx.lineTo(cx + w / 2, cy);
+  ctx.lineTo(cx, cy + h / 2);
+  ctx.lineTo(cx - w / 2, cy);
+  ctx.closePath();
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lineWidth; ctx.stroke(); }
+}
+
+function drawTile(gx, gy, isGoal, isLit, isPreviewLit, isValidMove, isHover) {
+  const { x, y } = gridToScreen(gx, gy);
+  const hw = tileW / 2, hh = tileH / 2;
+  const depth = Math.max(8, Math.floor(tileH * 0.28));
+
+  // Side walls for front edges
+  if (gy === CONFIG.GRID_H - 1) {
+    ctx.beginPath();
+    ctx.moveTo(x - hw, y);
+    ctx.lineTo(x, y + hh);
+    ctx.lineTo(x, y + hh + depth);
+    ctx.lineTo(x - hw, y + depth);
+    ctx.closePath();
+    ctx.fillStyle = CONFIG.COLORS.tileSideL;
+    ctx.fill();
+  }
+  if (gx === CONFIG.GRID_W - 1) {
+    ctx.beginPath();
+    ctx.moveTo(x, y + hh);
+    ctx.lineTo(x + hw, y);
+    ctx.lineTo(x + hw, y + depth);
+    ctx.lineTo(x, y + hh + depth);
+    ctx.closePath();
+    ctx.fillStyle = CONFIG.COLORS.tileSideR;
+    ctx.fill();
+  }
+
+  // Base cobble diamond
+  const baseColor = isGoal
+    ? CONFIG.COLORS.moonTile
+    : ((gx + gy) % 2 === 0 ? CONFIG.COLORS.tileA : CONFIG.COLORS.tileB);
+  drawIsoDiamond(x, y, tileW, tileH, baseColor, CONFIG.COLORS.tileBorder, 1);
+
+  // Subtle moonlight pool on goal
+  if (isGoal) {
+    const grad = ctx.createRadialGradient(x, y, 2, x, y, tileW * 0.65);
+    grad.addColorStop(0, 'rgba(186, 218, 255, 0.55)');
+    grad.addColorStop(1, 'rgba(158, 197, 255, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.ellipse(x, y, tileW * 0.65, tileH * 0.65, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Current lit pool
+  if (isLit) {
+    drawIsoDiamond(x, y, tileW - 2, tileH - 2, CONFIG.COLORS.lightPool, CONFIG.COLORS.lightBorder, 1.5);
+  }
+
+  // Preview next turn's light map when hovering/holding
+  if (isPreviewLit) {
+    drawIsoDiamond(x, y, tileW - 6, tileH - 6, CONFIG.COLORS.previewLit, 'rgba(255, 190, 90, 0.9)', 1.5);
+  }
+
+  // Highlight valid move target
+  if (isValidMove && !state.locked && !state.gameOver) {
+    const stroke = state.flutterArmed ? 'rgba(158, 197, 255, 0.85)' : 'rgba(246, 236, 212, 0.35)';
+    drawIsoDiamond(x, y, tileW - 10, tileH - 10, isHover ? CONFIG.COLORS.previewSafe : null, stroke, isHover ? 2 : 1);
+  }
+}
+
+function drawLamp(lamp, t, now) {
+  const { x, y } = gridToScreen(lamp.x, lamp.y);
+  const on = isLampOn(lamp, t);
+  const poleH = lamp.radius === 2 ? tileH * 1.95 : tileH * 1.45;
+
+  // Soft radial pool on the cobbles when lit
+  if (on) {
+    const rx = tileW * (lamp.radius + 0.55);
+    const ry = tileH * (lamp.radius + 0.55);
+    const pulse = 0.92 + Math.sin(now * 0.004 + lamp.phase) * 0.08;
+    const grad = ctx.createRadialGradient(x, y, 4, x, y, rx * pulse);
+    grad.addColorStop(0, 'rgba(255, 190, 88, 0.42)');
+    grad.addColorStop(0.55, 'rgba(255, 152, 46, 0.16)');
+    grad.addColorStop(1, 'rgba(255, 140, 30, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx * pulse, ry * pulse, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Base pedestal
+  drawIsoDiamond(x, y, tileW * 0.34, tileH * 0.34, CONFIG.COLORS.lampBase, '#52567d', 1);
+
+  // Pole
+  ctx.fillStyle = CONFIG.COLORS.lampPole;
+  ctx.fillRect(x - 3, y - poleH, 6, poleH);
+
+  // Lantern head
+  const headY = y - poleH;
+  ctx.fillStyle = on ? CONFIG.COLORS.lampOn : CONFIG.COLORS.lampOff;
+  ctx.fillRect(x - 8, headY - 8, 16, 12);
+  ctx.fillStyle = '#181a30';
+  ctx.fillRect(x - 10, headY - 11, 20, 3);
+  ctx.fillRect(x - 10, headY + 4, 20, 3);
+
+  if (on) {
+    ctx.fillStyle = CONFIG.COLORS.lampCore;
+    ctx.fillRect(x - 4, headY - 5, 8, 6);
+    const halo = ctx.createRadialGradient(x, headY - 2, 2, x, headY - 2, 28);
+    halo.addColorStop(0, 'rgba(255, 224, 140, 0.65)');
+    halo.addColorStop(1, 'rgba(255, 165, 60, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(x, headY - 2, 28, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Ring of 4 future-state pips around the lamp head (readable future!)
+  for (let i = 0; i < 4; i++) {
+    const futureOn = isLampOn(lamp, t + i + 1);
+    const angle = -Math.PI / 2 + (i * Math.PI) / 2;
+    const px = x + Math.cos(angle) * 18;
+    const py = headY - 2 + Math.sin(angle) * 16;
+
+    ctx.fillStyle = '#121328';
+    ctx.fillRect(px - 4, py - 4, 8, 8);
+    ctx.fillStyle = futureOn ? CONFIG.COLORS.lampOn : '#3e4268';
+    ctx.fillRect(px - 2.5, py - 2.5, 5, 5);
+  }
+}
+
+function drawPollen(p, now) {
+  if (p.collected) return;
+  const pos = gridToScreen(p.x, p.y);
+  const bob = Math.sin(now * 0.005 + p.x * 2 + p.y) * 3;
+  const py = pos.y - 10 + bob;
+
+  const glow = ctx.createRadialGradient(pos.x, py, 1, pos.x, py, 12);
+  glow.addColorStop(0, 'rgba(255, 226, 138, 0.85)');
+  glow.addColorStop(1, 'rgba(255, 226, 138, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(pos.x, py, 12, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = CONFIG.COLORS.pollen;
+  ctx.fillRect(pos.x - 3, py - 3, 6, 6);
+}
+
+function drawMoth(now) {
+  const pos = gridToScreen(state.mothVis.x, state.mothVis.y);
+  const flap = Math.sin(now * 0.012) * 0.25;
+  const idleBob = Math.sin(now * 0.004) * 2.5;
+  const mx = pos.x;
+  const my = pos.y - 12 - state.mothVis.z + idleBob;
+
+  // Ground shadow
+  const shScale = Math.max(0.45, 1 - state.mothVis.z / 70);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+  ctx.beginPath();
+  ctx.ellipse(pos.x, pos.y + 1, 10 * shScale, 5 * shScale, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.save();
+  ctx.translate(mx, my);
+  ctx.rotate(state.mothVis.angle);
+  ctx.scale(state.mothVis.scale, state.mothVis.scale);
+
+  if (state.scorchFlicker > 0 && Math.floor(now / 45) % 2 === 0) {
+    ctx.globalAlpha = 0.4;
+  }
+
+  // Left wing
+  ctx.save();
+  ctx.scale(1, 0.85 + flap);
+  ctx.fillStyle = CONFIG.COLORS.mothWing;
+  ctx.fillRect(-13, -7, 11, 10);
+  ctx.fillStyle = CONFIG.COLORS.mothShade;
+  ctx.fillRect(-11, -1, 7, 4);
+  ctx.restore();
+
+  // Right wing
+  ctx.save();
+  ctx.scale(1, 0.85 - flap);
+  ctx.fillStyle = CONFIG.COLORS.mothWing;
+  ctx.fillRect(2, -7, 11, 10);
+  ctx.fillStyle = CONFIG.COLORS.mothShade;
+  ctx.fillRect(4, -1, 7, 4);
+  ctx.restore();
+
+  // Body & tiny antennae
+  ctx.fillStyle = CONFIG.COLORS.mothBody;
+  ctx.fillRect(-3, -6, 6, 11);
+  ctx.fillStyle = '#d4c4a1';
+  ctx.fillRect(-3, -9, 2, 3);
+  ctx.fillRect(1, -9, 2, 3);
+
+  ctx.restore();
+}
+
+function drawPullArrow(from, to) {
+  const a = gridToScreen(from.x, from.y);
+  const b = gridToScreen(to.x, to.y);
+  ctx.save();
+  ctx.strokeStyle = CONFIG.COLORS.pullArrow;
+  ctx.lineWidth = 3;
+  ctx.setLineDash([4, 3]);
+  ctx.beginPath();
+  ctx.moveTo(a.x, a.y - 6);
+  ctx.lineTo(b.x, b.y - 6);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  const ang = Math.atan2(b.y - a.y, b.x - a.x);
+  ctx.fillStyle = CONFIG.COLORS.pullArrow;
+  ctx.beginPath();
+  ctx.moveTo(b.x, b.y - 6);
+  ctx.lineTo(b.x - Math.cos(ang - 0.5) * 9, b.y - 6 - Math.sin(ang - 0.5) * 9);
+  ctx.lineTo(b.x - Math.cos(ang + 0.5) * 9, b.y - 6 - Math.sin(ang + 0.5) * 9);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+// ============================================================================
+//  MAIN LOOP
+// ============================================================================
+let lastTime = performance.now();
+
+function loop(now) {
+  const dt = Math.min((now - lastTime) / 1000, 0.05);
+  lastTime = now;
+
+  // Update scorch flicker
+  if (state.scorchFlicker > 0) {
+    state.scorchFlicker = Math.max(0, state.scorchFlicker - dt * 2.2);
+  }
+
+  // Update animations
+  if (state.anim) {
+    const p = Math.min(1, (now - state.anim.start) / state.anim.dur);
+    if (state.anim.type === 'move') {
+      const e = easeOutCubic(p);
+      state.mothVis.x = state.anim.from.x + (state.anim.to.x - state.anim.from.x) * e;
+      state.mothVis.y = state.anim.from.y + (state.anim.to.y - state.anim.from.y) * e;
+      state.mothVis.z = Math.sin(p * Math.PI) * state.anim.arc;
+      if (p >= 1) {
+        const wasFlutter = state.anim.isFlutter;
+        state.anim = null;
+        state.mothVis.z = 0;
+        resolveAfterMove(wasFlutter);
+      }
+    } else if (state.anim.type === 'pull') {
+      const e = easeInOutQuad(p);
+      state.mothVis.x = state.anim.from.x + (state.anim.to.x - state.anim.from.x) * e;
+      state.mothVis.y = state.anim.from.y + (state.anim.to.y - state.anim.from.y) * e;
+      state.mothVis.z = 0;
+      if (p >= 1) {
+        state.anim = null;
+        resolveFinalTile();
+      }
+    } else if (state.anim.type === 'cross') {
+      state.mothVis.x = state.anim.from.x + Math.sin(p * Math.PI * 4) * (1 - p) * 0.45;
+      state.mothVis.y = state.anim.from.y;
+      state.mothVis.z = p * 120;
+      state.mothVis.angle = p * Math.PI * 2;
+      state.mothVis.scale = Math.max(0.05, 1 - p * 0.85);
+      if (p >= 1) {
+        state.anim = null;
+        state.street++;
+        state.locked = false;
+        generateStreet(state.street);
+      }
+    } else if (state.anim.type === 'die') {
+      state.mothVis.scale = Math.max(0, 1 - p);
+      if (p >= 1) {
+        state.anim = null;
+        showGameOver();
+      }
+    }
+  }
+
+  // Update particles
+  for (let i = state.particles.length - 1; i >= 0; i--) {
+    const pt = state.particles[i];
+    pt.x += pt.vx * dt;
+    pt.y += pt.vy * dt;
+    pt.vy += 180 * dt;
+    pt.life -= pt.decay * dt;
+    if (pt.life <= 0) state.particles.splice(i, 1);
+  }
+
+  // Update popups
+  for (let i = state.popups.length - 1; i >= 0; i--) {
+    const pp = state.popups[i];
+    pp.y -= 28 * dt;
+    pp.life -= 1.05 * dt;
+    if (pp.life <= 0) state.popups.splice(i, 1);
+  }
+
+  // ---- DRAW ----
+  const sky = ctx.createLinearGradient(0, 0, 0, viewH);
+  sky.addColorStop(0, CONFIG.COLORS.skyTop);
+  sky.addColorStop(0.55, CONFIG.COLORS.skyMid);
+  sky.addColorStop(1, CONFIG.COLORS.skyBot);
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, viewW, viewH);
+
+  // Twinkling pixel stars
+  for (const s of state.stars) {
+    const alpha = 0.25 + (Math.sin(now * 0.002 + s.tw) * 0.5 + 0.5) * 0.55;
+    ctx.fillStyle = `rgba(226, 232, 255, ${alpha.toFixed(2)})`;
+    ctx.fillRect(Math.floor(s.x * viewW), Math.floor(s.y * viewH), s.r, s.r);
+  }
+
+  // Preview state (hovering/holding a tile shows next turn's light map + pull arrow)
+  const showPreview = !state.locked && !state.gameOver && state.hoverTile !== null;
+  const previewTurn = state.turn + 1;
+  const previewPull = (showPreview && !state.flutterArmed && getMoveType(state.hoverTile.x, state.hoverTile.y))
+    ? computePull(state.hoverTile.x, state.hoverTile.y, state.lamps, previewTurn)
+    : null;
+
+  // Draw isometric grid back-to-front
+  for (let gy = 0; gy < CONFIG.GRID_H; gy++) {
+    for (let gx = 0; gx < CONFIG.GRID_W; gx++) {
+      const isGoal = gx === state.goal.x && gy === state.goal.y;
+      const isLit = isTileLit(gx, gy, state.lamps, state.turn);
+      const isPreviewLit = showPreview && isTileLit(gx, gy, state.lamps, previewTurn);
+      const isValidMove = getMoveType(gx, gy) !== null;
+      const isHover = showPreview && state.hoverTile.x === gx && state.hoverTile.y === gy;
+      drawTile(gx, gy, isGoal, isLit, isPreviewLit, isValidMove, isHover);
+    }
+  }
+
+  // Draw pollen motes
+  for (const p of state.pollen) drawPollen(p, now);
+
+  // Depth-sort lamps and moth by (x + y)
+  const drawables = state.lamps.map(l => ({ depth: l.x + l.y, type: 'lamp', obj: l }));
+  drawables.push({ depth: state.mothVis.x + state.mothVis.y, type: 'moth' });
+  drawables.sort((a, b) => a.depth - b.depth);
+
+  for (const d of drawables) {
+    if (d.type === 'lamp') drawLamp(d.obj, state.turn, now);
+    else drawMoth(now);
+  }
+
+  // Draw pull preview arrow if hovering a move that triggers pull next turn
+  if (previewPull && previewPull.pulled) {
+    drawPullArrow(state.hoverTile, previewPull);
+  }
+
+  // Particles
+  for (const pt of state.particles) {
+    ctx.globalAlpha = Math.max(0, pt.life);
+    ctx.fillStyle = pt.color;
+    ctx.fillRect(pt.x - pt.size / 2, pt.y - pt.size / 2, pt.size, pt.size);
+  }
+  ctx.globalAlpha = 1;
+
+  // Popups
+  ctx.font = 'bold 13px "Courier New", monospace';
+  ctx.textAlign = 'center';
+  for (const pp of state.popups) {
+    ctx.globalAlpha = Math.max(0, pp.life);
+    ctx.fillStyle = '#0e1024';
+    ctx.fillText(pp.text, pp.x + 1, pp.y + 1);
+    ctx.fillStyle = pp.color;
+    ctx.fillText(pp.text, pp.x, pp.y);
+  }
+  ctx.globalAlpha = 1;
+
+  requestAnimationFrame(loop);
+}
+
+// ============================================================================
+//  BOOT
+// ============================================================================
+resize();
+generateStreet(1);
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

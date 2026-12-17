@@ -1,0 +1,1346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>KITE WINDS</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; user-select: none; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #cfe8f7; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Courier New", monospace; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: manipulation; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // GAME KNOBS (edit these to tune feel, balance, and colours)
+  // =========================================================================
+  const CONFIG = {
+    COLS: 7,                  // Grid width in columns (0..6)
+    MAX_STRING_DIFF: 3,       // Max horizontal columns between kite and kid
+    START_RIBBONS: 3,         // Starting health (ribbons)
+    MAX_RIBBONS: 3,           // Max ribbons you can hold
+    REEL_IN_STEPS: 3,         // How many columns Reel-In pulls the kid at once
+    BIRD_SPEED: 2,            // Columns a bird moves per turn
+    POINTS_HEIGHT: 10,        // Score per row of max height reached
+    POINTS_PICKUP: 20,        // Score for bonus pickup (or ribbon when full)
+    POINTS_BIRD_CLEAR: 15,    // Score for passing a bird row without tangling
+
+    // Relative card draw weights (higher = more common)
+    CARD_WEIGHTS: {
+      lift: 28,
+      gustLeft: 22,
+      gustRight: 22,
+      crosswind: 18,
+      downdraft: 12,
+      thermal: 6
+    },
+
+    // Hazard & pickup generation chances per row
+    BIRD_ROW_CHANCE: 0.34,
+    POWER_ROW_CHANCE: 0.22,
+    POWER_GAP_MIN: 2,
+    POWER_GAP_MAX: 3,
+    PICKUP_CHANCE: 0.24,
+
+    // Animation timings (seconds)
+    MOVE_DURATION: 0.28,
+    CAMERA_SMOOTH: 6.5,
+
+    // Pixel palette (breezy spring sky + DOS-inspired crisp colours)
+    COLORS: {
+      skyTop: '#8cc7eb',
+      skyMid: '#c6e5f6',
+      skyGround: '#fff6e3',
+      groundGrass: '#6fa857',
+      groundTop: '#8ac468',
+      groundDirt: '#9e7248',
+      gridLine: 'rgba(42, 84, 118, 0.14)',
+      gridHighlight: 'rgba(255, 224, 90, 0.48)',
+      gridHighlightBorder: '#e59a1a',
+      gridDim: 'rgba(120, 130, 140, 0.14)',
+      kiteRed: '#e63946',
+      kiteYellow: '#ffd166',
+      kiteDark: '#8b1e24',
+      kiteRibbon: '#ff5d8f',
+      string: '#2c3e50',
+      kidCoat: '#2f8f5b',
+      kidSkin: '#f6d1b1',
+      kidHat: '#d97736',
+      kidBoots: '#3b2b20',
+      birdBody: '#2b3a4a',
+      birdWing: '#486078',
+      birdBeak: '#f4a261',
+      birdDot: 'rgba(43, 58, 74, 0.28)',
+      treeLeaf: '#4a8c44',
+      treeLeafLight: '#6ab05a',
+      treeTrunk: '#734b2b',
+      powerWire: '#2e3440',
+      powerPole: '#5a4a3c',
+      powerSpark: '#ffd166',
+      cloud: 'rgba(255, 255, 255, 0.88)',
+      cloudShadow: 'rgba(195, 220, 238, 0.65)',
+      uiBg: 'rgba(255, 250, 240, 0.92)',
+      uiBorder: '#2c3e50',
+      uiText: '#1f2d3a',
+      uiMuted: '#637688',
+      uiAccent: '#e63946',
+      uiGold: '#e59a1a',
+      uiTeal: '#2a9d8f',
+      uiDisabled: '#d7dfe5'
+    }
+  };
+
+  // Card definitions
+  const CARD_DEFS = {
+    lift:      { id: 'lift',      name: 'LIFT',      tag: '↑2',      moves: [[0, 2]],                 color: '#2a9d8f' },
+    gustLeft:  { id: 'gustLeft',  name: 'GUST L',    tag: '↖',       moves: [[-1, 1]],                color: '#457b9d' },
+    gustRight: { id: 'gustRight', name: 'GUST R',    tag: '↗',       moves: [[1, 1]],                 color: '#457b9d' },
+    crosswind: { id: 'crosswind', name: 'CROSS',     tag: '⇄2',      moves: [[-2, 0], [2, 0]],        color: '#e59a1a' },
+    downdraft: { id: 'downdraft', name: 'DROP',      tag: '↓1 +↑1',  moves: [[0, -1]],                color: '#7a5fa8' },
+    thermal:   { id: 'thermal',   name: 'THERMAL',   tag: '↑3',      moves: [[0, 3]],                 color: '#e63946' }
+  };
+
+  // =========================================================================
+  // SOUND (tiny WebAudio blips, optional mute toggle)
+  // =========================================================================
+  let audioCtx = null;
+  let soundMuted = false;
+
+  function ensureAudio() {
+    if (soundMuted) return null;
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      audioCtx = new AC();
+    }
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    return audioCtx;
+  }
+
+  function blip(freq, endFreq, dur, type = 'square', vol = 0.05) {
+    const ctx = ensureAudio();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + dur);
+    gain.gain.setValueAtTime(vol, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + dur + 0.02);
+  }
+
+  const sfx = {
+    select: () => blip(520, 680, 0.06, 'square', 0.03),
+    move:   () => blip(300, 620, 0.14, 'triangle', 0.06),
+    drop:   () => blip(420, 210, 0.14, 'triangle', 0.06),
+    pickup: () => { blip(660, 880, 0.09, 'square', 0.045); setTimeout(() => blip(880, 1320, 0.12, 'square', 0.04), 70); },
+    tangle: () => blip(190, 65, 0.26, 'sawtooth', 0.06),
+    reel:   () => { blip(360, 540, 0.09, 'triangle', 0.05); setTimeout(() => blip(540, 760, 0.11, 'triangle', 0.05), 65); },
+    clear:  () => blip(587, 880, 0.1, 'sine', 0.04),
+    over:   () => { blip(330, 160, 0.25, 'sawtooth', 0.05); setTimeout(() => blip(160, 90, 0.35, 'sawtooth', 0.05), 180); }
+  };
+
+  // =========================================================================
+  // CANVAS & LAYOUT STATE
+  // =========================================================================
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  let W = 0, H = 0, DPR = 1;
+
+  // Computed layout metrics (updated on resize)
+  const layout = {
+    cell: 56,
+    gridX: 0,
+    gridW: 0,
+    hudTop: 58,
+    trayH: 132,
+    groundScreenY: 0,
+    playTop: 58,
+    playBottom: 400
+  };
+
+  // Interactive hitboxes for click/touch
+  let hitTargets = [];
+
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = Math.round(W * DPR);
+    canvas.height = Math.round(H * DPR);
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+
+    const maxGridW = Math.min(W - 24, 520);
+    const maxCellH = Math.max(38, Math.floor((H - 210) / 8.5));
+    layout.cell = Math.max(34, Math.min(Math.floor(maxGridW / CONFIG.COLS), maxCellH, 74));
+    layout.gridW = layout.cell * CONFIG.COLS;
+    layout.gridX = Math.floor((W - layout.gridW) / 2);
+    layout.hudTop = H < 620 ? 48 : 56;
+    layout.trayH = H < 620 ? 116 : 132;
+    layout.playTop = layout.hudTop;
+    layout.playBottom = H - layout.trayH;
+  }
+
+  window.addEventListener('resize', resize);
+  resize();
+
+  // =========================================================================
+  // PERSISTENT BEST SCORE
+  // =========================================================================
+  const STORAGE_KEY = 'kite_winds_best_v1';
+  let bestScore = 0;
+  let bestHeight = 0;
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+    bestScore = Number(saved.score) || 0;
+    bestHeight = Number(saved.height) || 0;
+  } catch (e) {}
+
+  function saveBest() {
+    if (state.score > bestScore) bestScore = state.score;
+    if (state.maxHeight > bestHeight) bestHeight = state.maxHeight;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ score: bestScore, height: bestHeight }));
+    } catch (e) {}
+  }
+
+  // =========================================================================
+  // GAME STATE
+  // =========================================================================
+  let state = null;
+  let clouds = [];
+  let windStreaks = [];
+  let floatTexts = [];
+  let tailHistory = [];
+  let animTime = 0;
+
+  function drawRandomCard() {
+    const entries = Object.entries(CONFIG.CARD_WEIGHTS);
+    const total = entries.reduce((s, [, w]) => s + w, 0);
+    let r = Math.random() * total;
+    for (const [id, w] of entries) {
+      r -= w;
+      if (r <= 0) return id;
+    }
+    return 'lift';
+  }
+
+  function initClouds() {
+    clouds = [];
+    for (let i = 0; i < 9; i++) {
+      clouds.push({
+        x: Math.random() * W,
+        y: Math.random() * H * 0.85,
+        speed: 6 + Math.random() * 14,
+        scale: 0.65 + Math.random() * 0.85,
+        w: 3 + Math.floor(Math.random() * 3)
+      });
+    }
+  }
+
+  function resetGame() {
+    state = {
+      phase: 'playing',      // 'playing' | 'animating' | 'gameover'
+      gameOverReason: '',
+      turn: 0,
+      firstMoveDone: false,
+      hintAlpha: 1,
+
+      kiteCol: 3,
+      kiteRow: 1,
+      kidCol: 3,
+
+      // Visual interpolation coordinates
+      visKiteCol: 3,
+      visKiteRow: 1,
+      visKidCol: 3,
+      camRow: 2.8,
+
+      moveAnim: null,        // { t, startKCol, startKRow, endKCol, endKRow, startKidCol, endKidCol }
+
+      ribbons: CONFIG.START_RIBBONS,
+      reelInAvailable: true,
+      downdraftBonus: false, // Next card gets +1 up
+
+      score: 0,
+      bonusScore: 0,
+      maxHeight: 1,
+
+      hand: [drawRandomCard(), drawRandomCard(), drawRandomCard()],
+      queue: [drawRandomCard(), drawRandomCard()],
+      selectedIdx: -1,
+
+      rows: new Map(),       // rowIndex -> { trees, bird, power, pickup, birdCleared }
+      highestGenRow: 0,
+      tangleFlash: 0,
+      shake: 0
+    };
+
+    windStreaks = [];
+    floatTexts = [];
+    tailHistory = [];
+    ensureRowsUpTo(26);
+    if (clouds.length === 0) initClouds();
+  }
+
+  // Generate rows procedurally upward
+  function ensureRowsUpTo(targetRow) {
+    while (state.highestGenRow < targetRow) {
+      const r = ++state.highestGenRow;
+      const rowData = {
+        trees: [],
+        bird: null,
+        power: null,
+        pickup: null,
+        birdCleared: false
+      };
+
+      // Tree tops near the ground (rows 1..3)
+      if (r === 1) {
+        rowData.trees = [0, 6];
+      } else if (r === 2) {
+        rowData.trees = [1, 5];
+      } else if (r === 3 && Math.random() < 0.7) {
+        rowData.trees = [Math.random() < 0.5 ? 0 : 6];
+      }
+
+      // Higher rows: power lines, birds, pickups
+      const prev = state.rows.get(r - 1);
+      const prevHadPower = prev && prev.power;
+
+      if (r >= 4 && !prevHadPower && Math.random() < CONFIG.POWER_ROW_CHANCE) {
+        const gapSize = CONFIG.POWER_GAP_MIN + Math.floor(Math.random() * (CONFIG.POWER_GAP_MAX - CONFIG.POWER_GAP_MIN + 1));
+        const gapStart = Math.floor(Math.random() * (CONFIG.COLS - gapSize + 1));
+        const gaps = new Set();
+        for (let c = gapStart; c < gapStart + gapSize; c++) gaps.add(c);
+        rowData.power = { gaps };
+      } else if (r >= 4 && Math.random() < CONFIG.BIRD_ROW_CHANCE) {
+        const dir = Math.random() < 0.5 ? 1 : -1;
+        const col = Math.floor(Math.random() * CONFIG.COLS);
+        rowData.bird = { col, dir };
+      }
+
+      // Floating ribbon/bonus pickups
+      if (r >= 3 && Math.random() < CONFIG.PICKUP_CHANCE) {
+        const candidates = [];
+        for (let c = 0; c < CONFIG.COLS; c++) {
+          if (rowData.trees.includes(c)) continue;
+          if (rowData.power && !rowData.power.gaps.has(c)) continue;
+          candidates.push(c);
+        }
+        if (candidates.length > 0) {
+          const c = candidates[Math.floor(Math.random() * candidates.length)];
+          const type = Math.random() < 0.35 ? 'ribbon' : 'bonus';
+          rowData.pickup = { col: c, type, collected: false };
+        }
+      }
+
+      state.rows.set(r, rowData);
+    }
+  }
+
+  // =========================================================================
+  // GAME LOGIC & MOVE VALIDATION
+  // =========================================================================
+  function getCardMoves(cardId, kiteCol, kiteRow, kidCol, bonusUp) {
+    const def = CARD_DEFS[cardId];
+    if (!def) return [];
+    const results = [];
+    for (const [dc, drRaw] of def.moves) {
+      const dr = drRaw + (bonusUp ? 1 : 0);
+      const tc = kiteCol + dc;
+      const tr = kiteRow + dr;
+      if (tc < 0 || tc >= CONFIG.COLS) continue;
+      if (tr < 1) continue;
+
+      const rowData = state.rows.get(tr);
+      const blockedByPower = !!(rowData && rowData.power && !rowData.power.gaps.has(tc));
+      const tooFarString = Math.abs(tc - kidCol) > CONFIG.MAX_STRING_DIFF;
+
+      // Also disallow passing through a power-line wire when moving vertically across it
+      let crossesPowerWire = false;
+      if (Math.abs(dr) > 1 && dc === 0) {
+        const step = dr > 0 ? 1 : -1;
+        for (let mid = kiteRow + step; mid !== tr; mid += step) {
+          const midRow = state.rows.get(mid);
+          if (midRow && midRow.power && !midRow.power.gaps.has(tc)) {
+            crossesPowerWire = true;
+            break;
+          }
+        }
+      }
+
+      const legal = !tooFarString && !blockedByPower && !crossesPowerWire;
+      results.push({ col: tc, row: tr, legal, reason: tooFarString ? 'string' : 'power' });
+    }
+    return results;
+  }
+
+  function hasAnyLegalMove() {
+    for (const cardId of state.hand) {
+      const moves = getCardMoves(cardId, state.kiteCol, state.kiteRow, state.kidCol, state.downdraftBonus);
+      if (moves.some(m => m.legal)) return true;
+    }
+    return false;
+  }
+
+  function spawnWindStreaks(dirX = 1) {
+    for (let i = 0; i < 8; i++) {
+      windStreaks.push({
+        x: dirX >= 0 ? -40 - Math.random() * 140 : W + 40 + Math.random() * 140,
+        y: layout.playTop + 30 + Math.random() * (layout.playBottom - layout.playTop - 60),
+        len: 40 + Math.random() * 65,
+        speed: (320 + Math.random() * 240) * (dirX >= 0 ? 1 : -1),
+        alpha: 0.45 + Math.random() * 0.35
+      });
+    }
+  }
+
+  function addFloatText(col, row, text, color) {
+    floatTexts.push({ col, row, text, color, life: 1.0 });
+  }
+
+  function getNextKidCol(currentKidCol, targetKiteCol) {
+    if (currentKidCol < targetKiteCol) return currentKidCol + 1;
+    if (currentKidCol > targetKiteCol) return currentKidCol - 1;
+    return currentKidCol;
+  }
+
+  function advanceBirds() {
+    const minRow = Math.max(1, state.kiteRow - 8);
+    const maxRow = state.kiteRow + 18;
+    for (let r = minRow; r <= maxRow; r++) {
+      const rd = state.rows.get(r);
+      if (!rd || !rd.bird) continue;
+      let nextCol = rd.bird.col + rd.bird.dir * CONFIG.BIRD_SPEED;
+      if (nextCol >= CONFIG.COLS) {
+        nextCol = CONFIG.COLS - 1 - (nextCol - CONFIG.COLS);
+        rd.bird.dir = -1;
+      } else if (nextCol < 0) {
+        nextCol = -nextCol;
+        rd.bird.dir = 1;
+      }
+      rd.bird.col = nextCol;
+    }
+  }
+
+  function predictBirdCol(bird, steps = 1) {
+    let col = bird.col;
+    let dir = bird.dir;
+    for (let s = 0; s < steps; s++) {
+      let next = col + dir * CONFIG.BIRD_SPEED;
+      if (next >= CONFIG.COLS) {
+        next = CONFIG.COLS - 1 - (next - CONFIG.COLS);
+        dir = -1;
+      } else if (next < 0) {
+        next = -next;
+        dir = 1;
+      }
+      col = next;
+    }
+    return col;
+  }
+
+  function playMove(handIdx, targetCol, targetRow) {
+    if (state.phase !== 'playing') return;
+    const cardId = state.hand[handIdx];
+    const startKCol = state.kiteCol;
+    const startKRow = state.kiteRow;
+    const startKidCol = state.kidCol;
+    const endKidCol = getNextKidCol(startKidCol, targetCol);
+
+    state.firstMoveDone = true;
+    state.selectedIdx = -1;
+    state.phase = 'animating';
+
+    // Replace played card with queue front
+    state.hand.splice(handIdx, 1);
+    state.hand.push(state.queue.shift());
+    state.queue.push(drawRandomCard());
+
+    // Downdraft bonus consumed or armed
+    if (cardId === 'downdraft') {
+      state.downdraftBonus = true;
+      sfx.drop();
+    } else {
+      state.downdraftBonus = false;
+      sfx.move();
+    }
+
+    const dirX = targetCol < startKCol ? -1 : 1;
+    spawnWindStreaks(dirX);
+
+    state.moveAnim = {
+      t: 0,
+      startKCol,
+      startKRow,
+      endKCol: targetCol,
+      endKRow: targetRow,
+      startKidCol,
+      endKidCol
+    };
+
+    state.kiteCol = targetCol;
+    state.kiteRow = targetRow;
+    state.kidCol = endKidCol;
+    state.turn++;
+    ensureRowsUpTo(state.kiteRow + 22);
+  }
+
+  function finishMoveTurn() {
+    advanceBirds();
+
+    // Update height & score
+    if (state.kiteRow > state.maxHeight) {
+      state.maxHeight = state.kiteRow;
+    }
+
+    // Check cleared bird rows below kite
+    for (let r = 1; r < state.kiteRow; r++) {
+      const rd = state.rows.get(r);
+      if (rd && rd.bird && !rd.birdCleared) {
+        rd.birdCleared = true;
+        state.bonusScore += CONFIG.POINTS_BIRD_CLEAR;
+        addFloatText(state.kiteCol, r + 0.3, `+${CONFIG.POINTS_BIRD_CLEAR}`, CONFIG.COLORS.uiTeal);
+        sfx.clear();
+      }
+    }
+
+    // Check current cell interactions
+    const curRow = state.rows.get(state.kiteRow);
+    if (curRow) {
+      // Pickup
+      if (curRow.pickup && !curRow.pickup.collected && curRow.pickup.col === state.kiteCol) {
+        curRow.pickup.collected = true;
+        if (curRow.pickup.type === 'ribbon' && state.ribbons < CONFIG.MAX_RIBBONS) {
+          state.ribbons++;
+          addFloatText(state.kiteCol, state.kiteRow, '+1 RIBBON', CONFIG.COLORS.kiteRibbon);
+        } else {
+          state.bonusScore += CONFIG.POINTS_PICKUP;
+          addFloatText(state.kiteCol, state.kiteRow, `+${CONFIG.POINTS_PICKUP}`, CONFIG.COLORS.uiGold);
+        }
+        sfx.pickup();
+      }
+
+      // Hazards: tree or bird
+      const hitTree = curRow.trees.includes(state.kiteCol);
+      const hitBird = curRow.bird && curRow.bird.col === state.kiteCol;
+      if (hitTree || hitBird) {
+        state.ribbons--;
+        state.tangleFlash = 0.55;
+        state.shake = 0.35;
+        if (hitBird) curRow.birdCleared = true;
+        addFloatText(state.kiteCol, state.kiteRow, 'TANGLED!', CONFIG.COLORS.kiteRed);
+        sfx.tangle();
+      }
+    }
+
+    state.score = state.maxHeight * CONFIG.POINTS_HEIGHT + state.bonusScore;
+    saveBest();
+
+    if (state.ribbons <= 0) {
+      state.phase = 'gameover';
+      state.gameOverReason = 'OUT OF RIBBONS';
+      sfx.over();
+      return;
+    }
+
+    if (!hasAnyLegalMove()) {
+      state.phase = 'gameover';
+      state.gameOverReason = 'NO LEGAL MOVES';
+      sfx.over();
+      return;
+    }
+
+    state.phase = 'playing';
+  }
+
+  function triggerReelIn() {
+    if (state.phase !== 'playing' || !state.reelInAvailable) return;
+    if (state.kidCol === state.kiteCol) return;
+    state.reelInAvailable = false;
+    const diff = state.kiteCol - state.kidCol;
+    const step = Math.sign(diff) * Math.min(Math.abs(diff), CONFIG.REEL_IN_STEPS);
+    state.kidCol += step;
+    state.firstMoveDone = true;
+    sfx.reel();
+    addFloatText(state.kidCol, 0.9, 'REEL IN!', CONFIG.COLORS.uiTeal);
+    spawnWindStreaks(Math.sign(step));
+  }
+
+  // =========================================================================
+  // COORDINATE HELPERS
+  // =========================================================================
+  function cellCenterX(col) {
+    return layout.gridX + (col + 0.5) * layout.cell;
+  }
+
+  function rowToY(row) {
+    // Row 0 is the ground line
+    const centerScreenY = (layout.playTop + layout.playBottom) * 0.56;
+    return centerScreenY - (row - state.camRow) * layout.cell;
+  }
+
+  function screenToCell(sx, sy) {
+    if (sy < layout.playTop || sy > layout.playBottom) return null;
+    const col = Math.floor((sx - layout.gridX) / layout.cell);
+    if (col < 0 || col >= CONFIG.COLS) return null;
+    const centerScreenY = (layout.playTop + layout.playBottom) * 0.56;
+    const row = Math.round(state.camRow - (sy - centerScreenY) / layout.cell);
+    if (row < 1) return null;
+    return { col, row };
+  }
+
+  // =========================================================================
+  // INPUT HANDLING (Mouse, Touch, Keyboard)
+  // =========================================================================
+  function handlePointerDown(clientX, clientY) {
+    ensureAudio();
+    const rect = canvas.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+
+    // Check UI hitboxes first
+    for (const ht of hitTargets) {
+      if (x >= ht.x && x <= ht.x + ht.w && y >= ht.y && y <= ht.y + ht.h) {
+        ht.onClick();
+        return;
+      }
+    }
+
+    if (state.phase !== 'playing') return;
+
+    // Check board cell click if a card is selected
+    if (state.selectedIdx >= 0) {
+      const cardId = state.hand[state.selectedIdx];
+      const moves = getCardMoves(cardId, state.kiteCol, state.kiteRow, state.kidCol, state.downdraftBonus);
+      const cell = screenToCell(x, y);
+      if (cell) {
+        const match = moves.find(m => m.col === cell.col && m.row === cell.row && m.legal);
+        if (match) {
+          playMove(state.selectedIdx, match.col, match.row);
+          return;
+        }
+      }
+      // Tapping elsewhere deselects
+      state.selectedIdx = -1;
+    }
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    handlePointerDown(e.clientX, e.clientY);
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'r' || e.key === 'R') {
+      if (state.phase === 'gameover') {
+        resetGame();
+        sfx.select();
+      }
+      return;
+    }
+    if (e.key === 'Escape') {
+      state.selectedIdx = -1;
+      return;
+    }
+    if (state.phase !== 'playing') return;
+    if (e.key === '1' || e.key === '2' || e.key === '3') {
+      const idx = Number(e.key) - 1;
+      if (state.selectedIdx === idx) state.selectedIdx = -1;
+      else {
+        state.selectedIdx = idx;
+        sfx.select();
+      }
+    }
+  });
+
+  // =========================================================================
+  // UPDATE LOOP
+  // =========================================================================
+  let lastTime = 0;
+  function update(dt) {
+    animTime += dt;
+
+    // Clouds drift
+    for (const c of clouds) {
+      c.x += c.speed * dt;
+      if (c.x > W + 120) {
+        c.x = -120;
+        c.y = Math.random() * H * 0.72;
+      }
+    }
+
+    // Wind streaks
+    for (let i = windStreaks.length - 1; i >= 0; i--) {
+      const ws = windStreaks[i];
+      ws.x += ws.speed * dt;
+      ws.alpha -= dt * 1.1;
+      if (ws.alpha <= 0) windStreaks.splice(i, 1);
+    }
+
+    // Floating score texts
+    for (let i = floatTexts.length - 1; i >= 0; i--) {
+      const ft = floatTexts[i];
+      ft.row += dt * 1.2;
+      ft.life -= dt * 1.15;
+      if (ft.life <= 0) floatTexts.splice(i, 1);
+    }
+
+    if (state.firstMoveDone && state.hintAlpha > 0) {
+      state.hintAlpha = Math.max(0, state.hintAlpha - dt * 1.8);
+    }
+    if (state.tangleFlash > 0) state.tangleFlash = Math.max(0, state.tangleFlash - dt);
+    if (state.shake > 0) state.shake = Math.max(0, state.shake - dt);
+
+    // Kite move animation
+    if (state.phase === 'animating' && state.moveAnim) {
+      const m = state.moveAnim;
+      m.t += dt / CONFIG.MOVE_DURATION;
+      const p = Math.min(1, m.t);
+      const ease = 1 - Math.pow(1 - p, 3);
+      state.visKiteCol = m.startKCol + (m.endKCol - m.startKCol) * ease;
+      state.visKiteRow = m.startKRow + (m.endKRow - m.startKRow) * ease;
+      state.visKidCol = m.startKidCol + (m.endKidCol - m.startKidCol) * ease;
+
+      if (p >= 1) {
+        state.visKiteCol = m.endKCol;
+        state.visKiteRow = m.endKRow;
+        state.visKidCol = m.endKidCol;
+        state.moveAnim = null;
+        finishMoveTurn();
+      }
+    } else {
+      // Smooth kid Reel-In lerp
+      state.visKidCol += (state.kidCol - state.visKidCol) * Math.min(1, dt * 12);
+    }
+
+    // Smooth camera follow
+    const targetCamRow = Math.max(2.6, state.visKiteRow + 0.7);
+    state.camRow += (targetCamRow - state.camRow) * Math.min(1, dt * CONFIG.CAMERA_SMOOTH);
+  }
+
+  // =========================================================================
+  // DRAWING HELPERS (Pixel Style)
+  // =========================================================================
+  function drawRoundRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
+  function drawSky() {
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, CONFIG.COLORS.skyTop);
+    grad.addColorStop(0.55, CONFIG.COLORS.skyMid);
+    grad.addColorStop(1, CONFIG.COLORS.skyGround);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Puffy pixel clouds
+    for (const c of clouds) {
+      const s = 10 * c.scale;
+      ctx.fillStyle = CONFIG.COLORS.cloudShadow;
+      ctx.fillRect(Math.round(c.x - s * 0.5), Math.round(c.y + s * 0.7), Math.round(c.w * s + s), Math.round(s * 0.6));
+      ctx.fillStyle = CONFIG.COLORS.cloud;
+      ctx.fillRect(Math.round(c.x), Math.round(c.y), Math.round(c.w * s), Math.round(s));
+      ctx.fillRect(Math.round(c.x - s * 0.6), Math.round(c.y + s * 0.4), Math.round(c.w * s + s * 1.2), Math.round(s * 0.8));
+      ctx.fillRect(Math.round(c.x + s * 0.6), Math.round(c.y - s * 0.5), Math.round((c.w - 1) * s), Math.round(s * 0.7));
+    }
+
+    // Wind streaks
+    ctx.save();
+    for (const ws of windStreaks) {
+      ctx.globalAlpha = Math.max(0, ws.alpha);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(Math.round(ws.x), Math.round(ws.y), Math.round(ws.len), 2);
+    }
+    ctx.restore();
+  }
+
+  function drawGridAndHazards() {
+    const minRow = Math.max(1, Math.floor(state.camRow - 7));
+    const maxRow = Math.ceil(state.camRow + 8);
+
+    // Faint vertical column lines
+    ctx.strokeStyle = CONFIG.COLORS.gridLine;
+    ctx.lineWidth = 1;
+    for (let c = 0; c <= CONFIG.COLS; c++) {
+      const x = Math.round(layout.gridX + c * layout.cell) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(x, layout.playTop);
+      ctx.lineTo(x, layout.playBottom);
+      ctx.stroke();
+    }
+
+    // Ground strip (row 0)
+    const groundY = rowToY(0);
+    if (groundY < layout.playBottom + 40) {
+      ctx.fillStyle = CONFIG.COLORS.groundDirt;
+      ctx.fillRect(0, groundY + 12, W, layout.playBottom - groundY + 80);
+      ctx.fillStyle = CONFIG.COLORS.groundGrass;
+      ctx.fillRect(0, groundY + 4, W, 10);
+      ctx.fillStyle = CONFIG.COLORS.groundTop;
+      ctx.fillRect(0, groundY, W, 5);
+    }
+
+    // Draw rows
+    for (let r = minRow; r <= maxRow; r++) {
+      const y = rowToY(r);
+      if (y < layout.playTop - layout.cell || y > layout.playBottom + layout.cell) continue;
+
+      // Subtle row line
+      ctx.strokeStyle = CONFIG.COLORS.gridLine;
+      ctx.beginPath();
+      ctx.moveTo(layout.gridX, Math.round(y) + 0.5);
+      ctx.lineTo(layout.gridX + layout.gridW, Math.round(y) + 0.5);
+      ctx.stroke();
+
+      // Tiny altitude marker on left edge every 5 rows
+      if (r % 5 === 0) {
+        ctx.fillStyle = 'rgba(31, 45, 58, 0.35)';
+        ctx.font = 'bold 10px monospace';
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(r), layout.gridX - 6, y);
+      }
+
+      const rd = state.rows.get(r);
+      if (!rd) continue;
+
+      // Power-line row with gaps
+      if (rd.power) {
+        ctx.fillStyle = CONFIG.COLORS.powerPole;
+        ctx.fillRect(layout.gridX - 8, y - 14, 6, 28);
+        ctx.fillRect(layout.gridX + layout.gridW + 2, y - 14, 6, 28);
+
+        for (let c = 0; c < CONFIG.COLS; c++) {
+          if (rd.power.gaps.has(c)) continue;
+          const x = layout.gridX + c * layout.cell;
+          ctx.fillStyle = CONFIG.COLORS.powerWire;
+          ctx.fillRect(x, y - 4, layout.cell, 3);
+          ctx.fillRect(x, y + 3, layout.cell, 3);
+          // Little spark dot
+          if (Math.sin(animTime * 6 + c) > 0.65) {
+            ctx.fillStyle = CONFIG.COLORS.powerSpark;
+            ctx.fillRect(x + layout.cell * 0.5 - 2, y - 5, 4, 4);
+          }
+        }
+      }
+
+      // Tree tops
+      for (const tc of rd.trees) {
+        const cx = cellCenterX(tc);
+        const s = layout.cell * 0.14;
+        ctx.fillStyle = CONFIG.COLORS.treeTrunk;
+        ctx.fillRect(cx - s, y + s * 0.4, s * 2, s * 2.2);
+        ctx.fillStyle = CONFIG.COLORS.treeLeaf;
+        ctx.fillRect(cx - s * 2.4, y - s * 1.4, s * 4.8, s * 2.6);
+        ctx.fillStyle = CONFIG.COLORS.treeLeafLight;
+        ctx.fillRect(cx - s * 1.6, y - s * 2.6, s * 3.2, s * 1.8);
+      }
+
+      // Bird + faint next-position dots
+      if (rd.bird) {
+        const next1 = predictBirdCol(rd.bird, 1);
+        const next2 = predictBirdCol(rd.bird, 2);
+        ctx.fillStyle = CONFIG.COLORS.birdDot;
+        ctx.beginPath();
+        ctx.arc(cellCenterX(next1), y, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(cellCenterX(next2), y, 3, 0, Math.PI * 2);
+        ctx.fill();
+
+        drawBird(cellCenterX(rd.bird.col), y, rd.bird.dir);
+      }
+
+      // Floating pickup
+      if (rd.pickup && !rd.pickup.collected) {
+        const cx = cellCenterX(rd.pickup.col);
+        const bob = Math.sin(animTime * 3.8 + r) * 4;
+        drawPickup(cx, y + bob, rd.pickup.type);
+      }
+    }
+
+    // Selected card move highlights
+    if (state.phase === 'playing' && state.selectedIdx >= 0) {
+      const cardId = state.hand[state.selectedIdx];
+      const moves = getCardMoves(cardId, state.kiteCol, state.kiteRow, state.kidCol, state.downdraftBonus);
+      for (const m of moves) {
+        const cx = layout.gridX + m.col * layout.cell;
+        const cy = rowToY(m.row) - layout.cell / 2;
+        if (m.legal) {
+          const pulse = 0.78 + 0.22 * Math.sin(animTime * 7);
+          ctx.fillStyle = CONFIG.COLORS.gridHighlight;
+          ctx.globalAlpha = pulse;
+          drawRoundRect(cx + 3, cy + 3, layout.cell - 6, layout.cell - 6, 8);
+          ctx.fill();
+          ctx.globalAlpha = 1;
+          ctx.strokeStyle = CONFIG.COLORS.gridHighlightBorder;
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = CONFIG.COLORS.gridDim;
+          drawRoundRect(cx + 4, cy + 4, layout.cell - 8, layout.cell - 8, 8);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(100,110,120,0.4)';
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([4, 4]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      }
+    }
+  }
+
+  function drawBird(cx, cy, dir) {
+    const s = Math.max(3, Math.floor(layout.cell * 0.08));
+    const flap = Math.sin(animTime * 9 + cx) > 0 ? -s : s * 0.5;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(dir, 1);
+    ctx.fillStyle = CONFIG.COLORS.birdBody;
+    ctx.fillRect(-s * 2, -s, s * 4, s * 2);
+    ctx.fillStyle = CONFIG.COLORS.birdWing;
+    ctx.fillRect(-s, -s * 2 + flap, s * 2.4, s * 1.4);
+    ctx.fillStyle = CONFIG.COLORS.birdBeak;
+    ctx.fillRect(s * 2, -s * 0.5, s * 1.2, s);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(s * 0.8, -s * 0.7, s * 0.7, s * 0.7);
+    ctx.restore();
+  }
+
+  function drawPickup(cx, cy, type) {
+    const s = Math.max(3, Math.floor(layout.cell * 0.075));
+    if (type === 'ribbon') {
+      ctx.fillStyle = CONFIG.COLORS.kiteRibbon;
+      ctx.fillRect(cx - s * 2, cy - s, s * 1.4, s * 2);
+      ctx.fillRect(cx + s * 0.6, cy - s, s * 1.4, s * 2);
+      ctx.fillStyle = '#ff9ebb';
+      ctx.fillRect(cx - s * 0.7, cy - s * 0.7, s * 1.4, s * 1.4);
+    } else {
+      ctx.fillStyle = CONFIG.COLORS.uiGold;
+      ctx.fillRect(cx - s * 0.7, cy - s * 2, s * 1.4, s * 4);
+      ctx.fillRect(cx - s * 2, cy - s * 0.7, s * 4, s * 1.4);
+      ctx.fillStyle = '#fff4c2';
+      ctx.fillRect(cx - s * 0.5, cy - s * 0.5, s, s);
+    }
+  }
+
+  function drawStringKidAndKite() {
+    const kiteX = cellCenterX(state.visKiteCol);
+    const kiteY = rowToY(state.visKiteRow) + Math.sin(animTime * 4) * 3;
+    const kidX = cellCenterX(state.visKidCol);
+    const groundY = rowToY(0);
+    const handY = Math.min(groundY - 18, layout.playBottom - 26);
+
+    // String drawn as a gentle sagging curve
+    ctx.strokeStyle = CONFIG.COLORS.string;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(kidX, handY);
+    const midX = (kidX + kiteX) * 0.5;
+    const sag = 18 + Math.abs(kiteX - kidX) * 0.16;
+    const midY = (handY + kiteY) * 0.5 + sag;
+    ctx.quadraticCurveTo(midX, midY, kiteX, kiteY + 6);
+    ctx.stroke();
+
+    // Kid in green coat (pinned near bottom if camera climbs high)
+    const drawKidY = Math.min(groundY, layout.playBottom - 4);
+    const p = 3;
+    // Boots
+    ctx.fillStyle = CONFIG.COLORS.kidBoots;
+    ctx.fillRect(kidX - p * 2, drawKidY - p * 2, p * 1.6, p * 2);
+    ctx.fillRect(kidX + p * 0.4, drawKidY - p * 2, p * 1.6, p * 2);
+    // Green coat
+    ctx.fillStyle = CONFIG.COLORS.kidCoat;
+    ctx.fillRect(kidX - p * 2.5, drawKidY - p * 6, p * 5, p * 4.2);
+    // Head
+    ctx.fillStyle = CONFIG.COLORS.kidSkin;
+    ctx.fillRect(kidX - p * 1.8, drawKidY - p * 9, p * 3.6, p * 3);
+    // Hat
+    ctx.fillStyle = CONFIG.COLORS.kidHat;
+    ctx.fillRect(kidX - p * 2.2, drawKidY - p * 10.2, p * 4.4, p * 1.5);
+
+    // Footprint arrow showing which way the kid walks next
+    if (state.kidCol !== state.kiteCol && state.phase === 'playing') {
+      const dir = Math.sign(state.kiteCol - state.kidCol);
+      ctx.fillStyle = 'rgba(31, 45, 58, 0.55)';
+      ctx.font = 'bold 14px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(dir > 0 ? '→' : '←', kidX + dir * 18, drawKidY - 12);
+    }
+
+    // Swishing kite tail
+    const tailPoints = [];
+    for (let i = 0; i < 6; i++) {
+      const tx = kiteX + Math.sin(animTime * 6 - i * 0.9) * (3 + i * 2.2);
+      const ty = kiteY + 14 + i * 7;
+      tailPoints.push([tx, ty]);
+    }
+    ctx.strokeStyle = CONFIG.COLORS.kiteDark;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(kiteX, kiteY + 14);
+    for (const [tx, ty] of tailPoints) ctx.lineTo(tx, ty);
+    ctx.stroke();
+    // Little ribbon bows on tail
+    for (let i = 1; i < tailPoints.length; i += 2) {
+      ctx.fillStyle = i % 3 === 0 ? CONFIG.COLORS.kiteYellow : CONFIG.COLORS.kiteRibbon;
+      ctx.fillRect(tailPoints[i][0] - 4, tailPoints[i][1] - 2, 8, 4);
+    }
+
+    // Diamond pixel kite (red & yellow)
+    const r = Math.max(14, layout.cell * 0.34);
+    ctx.save();
+    ctx.translate(kiteX, kiteY);
+    ctx.rotate(Math.sin(animTime * 3) * 0.08);
+    // Red top-left & bottom-right
+    ctx.fillStyle = CONFIG.COLORS.kiteRed;
+    ctx.beginPath();
+    ctx.moveTo(0, -r);
+    ctx.lineTo(-r * 0.85, 0);
+    ctx.lineTo(0, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(0, r);
+    ctx.lineTo(r * 0.85, 0);
+    ctx.lineTo(0, 0);
+    ctx.closePath();
+    ctx.fill();
+    // Yellow top-right & bottom-left
+    ctx.fillStyle = CONFIG.COLORS.kiteYellow;
+    ctx.beginPath();
+    ctx.moveTo(0, -r);
+    ctx.lineTo(r * 0.85, 0);
+    ctx.lineTo(0, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(0, r);
+    ctx.lineTo(-r * 0.85, 0);
+    ctx.lineTo(0, 0);
+    ctx.closePath();
+    ctx.fill();
+    // Frame cross
+    ctx.strokeStyle = CONFIG.COLORS.kiteDark;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(0, -r);
+    ctx.lineTo(r * 0.85, 0);
+    ctx.lineTo(0, r);
+    ctx.lineTo(-r * 0.85, 0);
+    ctx.closePath();
+    ctx.moveTo(0, -r);
+    ctx.lineTo(0, r);
+    ctx.moveTo(-r * 0.85, 0);
+    ctx.lineTo(r * 0.85, 0);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawFloatTexts() {
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 13px monospace';
+    for (const ft of floatTexts) {
+      ctx.globalAlpha = Math.max(0, ft.life);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(ft.text, cellCenterX(ft.col) + 1, rowToY(ft.row) + 1);
+      ctx.fillStyle = ft.color;
+      ctx.fillText(ft.text, cellCenterX(ft.col), rowToY(ft.row));
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawHUD() {
+    // Top bar background
+    ctx.fillStyle = CONFIG.COLORS.uiBg;
+    ctx.fillRect(0, 0, W, layout.hudTop);
+    ctx.strokeStyle = CONFIG.COLORS.uiBorder;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, layout.hudTop);
+    ctx.lineTo(W, layout.hudTop);
+    ctx.stroke();
+
+    // Ribbons (left)
+    const rx = 14;
+    const ry = layout.hudTop / 2;
+    for (let i = 0; i < CONFIG.MAX_RIBBONS; i++) {
+      const alive = i < state.ribbons;
+      ctx.fillStyle = alive ? CONFIG.COLORS.kiteRibbon : '#cfd8df';
+      ctx.fillRect(rx + i * 22, ry - 6, 6, 12);
+      ctx.fillRect(rx + i * 22 + 9, ry - 6, 6, 12);
+      ctx.fillStyle = alive ? '#ff9ebb' : '#e2e8ec';
+      ctx.fillRect(rx + i * 22 + 5, ry - 4, 5, 8);
+    }
+
+    // Score & height (center)
+    ctx.fillStyle = CONFIG.COLORS.uiText;
+    ctx.font = 'bold 15px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`SCORE ${state.score}   H ${state.maxHeight}m`, W / 2, ry - 7);
+    ctx.fillStyle = CONFIG.COLORS.uiMuted;
+    ctx.font = '11px monospace';
+    ctx.fillText(`BEST ${Math.max(bestScore, state.score)}`, W / 2, ry + 11);
+
+    // Mute button (right)
+    const mx = W - 44;
+    const my = 10;
+    const mw = 34;
+    const mh = layout.hudTop - 20;
+    drawRoundRect(mx, my, mw, mh, 6);
+    ctx.fillStyle = soundMuted ? CONFIG.COLORS.uiDisabled : '#fff';
+    ctx.fill();
+    ctx.strokeStyle = CONFIG.COLORS.uiBorder;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = CONFIG.COLORS.uiText;
+    ctx.font = '14px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(soundMuted ? '✕' : '♪', mx + mw / 2, my + mh / 2 + 1);
+    hitTargets.push({ x: mx, y: my, w: mw, h: mh, onClick: () => { soundMuted = !soundMuted; } });
+
+    // First-run single hint line
+    if (!state.firstMoveDone && state.hintAlpha > 0 && state.phase === 'playing') {
+      ctx.save();
+      ctx.globalAlpha = state.hintAlpha;
+      ctx.fillStyle = 'rgba(31, 45, 58, 0.78)';
+      ctx.font = 'bold 12px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('Pick a wind card, then tap a glowing square.', W / 2, layout.hudTop + 20);
+      ctx.restore();
+    }
+  }
+
+  function drawCardTray() {
+    const topY = layout.playBottom;
+    ctx.fillStyle = CONFIG.COLORS.uiBg;
+    ctx.fillRect(0, topY, W, layout.trayH);
+    ctx.strokeStyle = CONFIG.COLORS.uiBorder;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, topY);
+    ctx.lineTo(W, topY);
+    ctx.stroke();
+
+    const pad = 10;
+    const trayW = Math.min(W - pad * 2, 560);
+    const startX = (W - trayW) / 2;
+
+    // 3 hand cards + queue + reel-in button
+    const cardW = Math.floor(trayW * 0.21);
+    const cardH = layout.trayH - 22;
+    const cardY = topY + 11;
+    const gap = 8;
+
+    for (let i = 0; i < 3; i++) {
+      const cardId = state.hand[i];
+      const def = CARD_DEFS[cardId];
+      const moves = getCardMoves(cardId, state.kiteCol, state.kiteRow, state.kidCol, state.downdraftBonus);
+      const anyLegal = moves.some(m => m.legal);
+      const selected = state.selectedIdx === i;
+      const x = startX + i * (cardW + gap);
+      const y = selected ? cardY - 6 : cardY;
+
+      drawRoundRect(x, y, cardW, cardH, 10);
+      ctx.fillStyle = anyLegal ? '#ffffff' : CONFIG.COLORS.uiDisabled;
+      ctx.fill();
+      ctx.strokeStyle = selected ? CONFIG.COLORS.uiAccent : CONFIG.COLORS.uiBorder;
+      ctx.lineWidth = selected ? 3 : 2;
+      ctx.stroke();
+
+      // Top color bar
+      ctx.fillStyle = anyLegal ? def.color : '#9aa6b2';
+      drawRoundRect(x + 4, y + 4, cardW - 8, 22, 6);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 11px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(def.name, x + cardW / 2, y + 15);
+
+      // Effect tag
+      ctx.fillStyle = anyLegal ? CONFIG.COLORS.uiText : CONFIG.COLORS.uiMuted;
+      ctx.font = 'bold 20px monospace';
+      ctx.fillText(def.tag, x + cardW / 2, y + cardH * 0.56);
+
+      // Key badge & downdraft bonus indicator
+      ctx.fillStyle = CONFIG.COLORS.uiMuted;
+      ctx.font = '10px monospace';
+      ctx.fillText(state.downdraftBonus && anyLegal ? '+1 ↑' : `[${i + 1}]`, x + cardW / 2, y + cardH - 12);
+
+      const idx = i;
+      hitTargets.push({
+        x, y, w: cardW, h: cardH,
+        onClick: () => {
+          if (state.phase !== 'playing') return;
+          if (!anyLegal) return;
+          if (state.selectedIdx === idx) state.selectedIdx = -1;
+          else {
+            state.selectedIdx = idx;
+            sfx.select();
+          }
+        }
+      });
+    }
+
+    // Queue (next 2) + Reel-In button on the right
+    const rightX = startX + 3 * (cardW + gap) + 4;
+    const rightW = Math.max(76, trayW - 3 * (cardW + gap) - 4);
+
+    // Next 2 queue mini-cards
+    ctx.fillStyle = CONFIG.COLORS.uiMuted;
+    ctx.font = 'bold 10px monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('NEXT', rightX, cardY + 6);
+    const qw = Math.floor((rightW - 6) / 2);
+    for (let q = 0; q < 2; q++) {
+      const def = CARD_DEFS[state.queue[q]];
+      const qx = rightX + q * (qw + 6);
+      const qy = cardY + 14;
+      const qh = 38;
+      drawRoundRect(qx, qy, qw, qh, 6);
+      ctx.fillStyle = '#f2f6f9';
+      ctx.fill();
+      ctx.strokeStyle = def.color;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = CONFIG.COLORS.uiText;
+      ctx.font = 'bold 11px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(def.tag, qx + qw / 2, qy + qh / 2 + 1);
+    }
+
+    // Reel-In button
+    const rbY = cardY + 58;
+    const rbH = cardH - 58;
+    const canReel = state.reelInAvailable && state.phase === 'playing' && state.kidCol !== state.kiteCol;
+    drawRoundRect(rightX, rbY, rightW, rbH, 8);
+    ctx.fillStyle = canReel ? CONFIG.COLORS.uiTeal : CONFIG.COLORS.uiDisabled;
+    ctx.fill();
+    ctx.strokeStyle = CONFIG.COLORS.uiBorder;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = canReel ? '#ffffff' : CONFIG.COLORS.uiMuted;
+    ctx.font = 'bold 11px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(state.reelInAvailable ? 'REEL IN ×1' : 'REEL USED', rightX + rightW / 2, rbY + rbH / 2 + 1);
+    hitTargets.push({ x: rightX, y: rbY, w: rightW, h: rbH, onClick: triggerReelIn });
+  }
+
+  function drawGameOver() {
+    ctx.fillStyle = 'rgba(20, 32, 44, 0.58)';
+    ctx.fillRect(0, 0, W, H);
+
+    const bw = Math.min(310, W - 40);
+    const bh = 210;
+    const bx = (W - bw) / 2;
+    const by = (H - bh) / 2;
+
+    drawRoundRect(bx, by, bw, bh, 14);
+    ctx.fillStyle = CONFIG.COLORS.uiBg;
+    ctx.fill();
+    ctx.strokeStyle = CONFIG.COLORS.uiBorder;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = CONFIG.COLORS.kiteRed;
+    ctx.font = 'bold 20px monospace';
+    ctx.fillText(state.gameOverReason, W / 2, by + 38);
+
+    ctx.fillStyle = CONFIG.COLORS.uiText;
+    ctx.font = 'bold 16px monospace';
+    ctx.fillText(`SCORE ${state.score}`, W / 2, by + 76);
+    ctx.fillStyle = CONFIG.COLORS.uiMuted;
+    ctx.font = '13px monospace';
+    ctx.fillText(`HEIGHT ${state.maxHeight}m  ·  BEST ${bestScore}`, W / 2, by + 102);
+
+    const btnW = 160;
+    const btnH = 44;
+    const btnX = W / 2 - btnW / 2;
+    const btnY = by + 136;
+    drawRoundRect(btnX, btnY, btnW, btnH, 10);
+    ctx.fillStyle = CONFIG.COLORS.uiTeal;
+    ctx.fill();
+    ctx.strokeStyle = CONFIG.COLORS.uiBorder;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 15px monospace';
+    ctx.fillText('FLY AGAIN [R]', W / 2, btnY + btnH / 2 + 1);
+
+    hitTargets.push({ x: btnX, y: btnY, w: btnW, h: btnH, onClick: () => { resetGame(); sfx.select(); } });
+  }
+
+  function render() {
+    hitTargets = [];
+    ctx.save();
+    if (state.shake > 0) {
+      const mag = state.shake * 14;
+      ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
+    }
+
+    drawSky();
+    drawGridAndHazards();
+    drawStringKidAndKite();
+    drawFloatTexts();
+
+    if (state.tangleFlash > 0) {
+      ctx.fillStyle = `rgba(230, 57, 70, ${state.tangleFlash * 0.45})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    ctx.restore();
+
+    drawHUD();
+    drawCardTray();
+    if (state.phase === 'gameover') drawGameOver();
+  }
+
+  function loop(ts) {
+    const dt = Math.min(0.05, (ts - lastTime) / 1000 || 0);
+    lastTime = ts;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  // Boot game
+  initClouds();
+  resetGame();
+  window.onload = () => {
+    lastTime = performance.now();
+    requestAnimationFrame(loop);
+  };
+})();
+</script>
+</body>
+</html>

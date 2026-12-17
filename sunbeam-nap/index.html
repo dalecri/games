@@ -1,0 +1,1474 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>SUNBEAM NAP</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #2b211a;
+      font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Courier New", monospace;
+      color: #fdf2dc;
+    }
+    #game-wrap {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      cursor: pointer;
+    }
+    /* Minimal floating HUD */
+    #hud {
+      position: fixed;
+      top: 12px;
+      left: 14px;
+      right: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      pointer-events: none;
+      z-index: 10;
+    }
+    .hud-group {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .pill {
+      background: rgba(43, 33, 26, 0.78);
+      border: 2px solid #d4a359;
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: #fdf2dc;
+      box-shadow: 0 3px 0 rgba(20, 14, 10, 0.5);
+      backdrop-filter: blur(4px);
+    }
+    .pill.warm {
+      color: #ffd670;
+      border-color: #f0b44c;
+    }
+    .pill.streak {
+      color: #ffbfa0;
+      border-color: #d9825b;
+    }
+    .pill.cloud-warn {
+      color: #d8e2ec;
+      border-color: #9aaabb;
+    }
+    button.hud-btn {
+      pointer-events: auto;
+      background: rgba(43, 33, 26, 0.85);
+      border: 2px solid #d4a359;
+      border-radius: 6px;
+      padding: 6px 11px;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      color: #fdf2dc;
+      cursor: pointer;
+      box-shadow: 0 3px 0 rgba(20, 14, 10, 0.55);
+      transition: transform 0.08s ease, background 0.12s ease;
+    }
+    button.hud-btn:hover {
+      background: rgba(68, 52, 40, 0.95);
+    }
+    button.hud-btn:active {
+      transform: translateY(2px);
+      box-shadow: 0 1px 0 rgba(20, 14, 10, 0.55);
+    }
+    button.hud-btn.active {
+      background: #e3a23c;
+      color: #2b211a;
+      border-color: #ffe399;
+    }
+    button.hud-btn:disabled {
+      opacity: 0.38;
+      cursor: default;
+      transform: none;
+    }
+    #bottom-bar {
+      position: fixed;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      z-index: 10;
+      pointer-events: none;
+    }
+    #hint-line {
+      position: fixed;
+      bottom: 62px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 12px;
+      letter-spacing: 0.04em;
+      color: #ffe8b3;
+      background: rgba(34, 25, 19, 0.72);
+      padding: 5px 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(240, 180, 76, 0.45);
+      pointer-events: none;
+      transition: opacity 0.6s ease;
+      white-space: nowrap;
+      z-index: 10;
+    }
+    #hint-line.hidden {
+      opacity: 0;
+    }
+    /* Sunset recap overlay */
+    #recap {
+      position: fixed;
+      inset: 0;
+      background: rgba(32, 22, 18, 0.68);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 30;
+      backdrop-filter: blur(3px);
+    }
+    #recap.show {
+      display: flex;
+    }
+    .recap-card {
+      background: #33261d;
+      border: 3px solid #f0b44c;
+      border-radius: 10px;
+      padding: 24px 28px;
+      min-width: 260px;
+      text-align: center;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+    }
+    .recap-card h2 {
+      margin: 0 0 16px;
+      font-size: 20px;
+      letter-spacing: 0.1em;
+      color: #ffd670;
+    }
+    .recap-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 7px 0;
+      border-bottom: 1px dashed rgba(240, 180, 76, 0.3);
+      font-size: 14px;
+    }
+    .recap-row:last-of-type {
+      border-bottom: none;
+      margin-bottom: 18px;
+    }
+    .recap-val {
+      font-weight: 700;
+      color: #ffe399;
+    }
+    .recap-btn {
+      width: 100%;
+      padding: 10px 14px;
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+  <div id="game-wrap">
+    <canvas id="game"></canvas>
+
+    <!-- Minimal top HUD -->
+    <div id="hud">
+      <div class="hud-group">
+        <div class="pill warm" id="hud-warmth">WARMTH 0</div>
+        <div class="pill" id="hud-turn">TURN 1/40</div>
+        <div class="pill streak" id="hud-streak" style="display:none;">NAP x1</div>
+        <div class="pill cloud-warn" id="hud-cloud" style="display:none;">CLOUD</div>
+      </div>
+      <div class="hud-group">
+        <button class="hud-btn" id="btn-mute" title="Toggle Sound">SFX ON</button>
+        <button class="hud-btn" id="btn-restart" title="Restart (R)">R</button>
+      </div>
+    </div>
+
+    <!-- First-run single hint line -->
+    <div id="hint-line">Tap a glowing tile to move · Tap the cat to nap</div>
+
+    <!-- Bottom action buttons -->
+    <div id="bottom-bar">
+      <button class="hud-btn" id="btn-nap" title="Nap in place (Space)">NAP</button>
+      <button class="hud-btn" id="btn-stretch" title="Move up to 3 tiles (S)">STRETCH (1)</button>
+    </div>
+
+    <!-- Sunset recap -->
+    <div id="recap">
+      <div class="recap-card">
+        <h2>SUNSET</h2>
+        <div class="recap-row"><span>Warmth</span><span class="recap-val" id="recap-warmth">0</span></div>
+        <div class="recap-row"><span>Longest Nap</span><span class="recap-val" id="recap-streak">0</span></div>
+        <div class="recap-row"><span>Best Score</span><span class="recap-val" id="recap-best">0</span></div>
+        <button class="hud-btn active recap-btn" id="btn-play-again">PLAY AGAIN</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* =====================================================================
+       SUNBEAM NAP — EDITABLE KNOBS
+       Change these values to tune the room, rules, and golden-hour palette.
+    ===================================================================== */
+    const CONFIG = {
+      gridSize: 8,               // 8 x 8 living room
+      totalTurns: 40,            // Afternoon length in turns
+      stretchRange: 3,           // How far the cat can move during Stretch
+      maxJumpHeight: 1,          // Cat can jump up to 1 height higher per turn
+
+      // Warmth scoring
+      warmthMoveInSun: 1,        // Ending a move turn in sun
+      warmthNapInSun: 3,         // Base warmth for napping in sun
+      warmthNapStreakBonus: 1,   // Extra warmth per consecutive sun nap
+      rugMultiplier: 2,          // Comfort multiplier for the rug
+      blanketMultiplier: 3,      // Comfort multiplier for the sofa blanket
+
+      // Cloud turns (1-indexed turn numbers when sun is blocked)
+      cloudTurns: [9, 10, 19, 20, 29, 30, 31],
+      cloudWarningAhead: 2,      // Turns ahead the shadow creeps across window
+
+      // Animation timing (milliseconds)
+      moveAnimMs: 210,
+      napAnimMs: 260,
+      startleAnimMs: 360,
+
+      // Golden-hour palette
+      colors: {
+        bgTop: "#33251d",
+        bgBottom: "#221812",
+        wallLeft: "#f3e3c3",
+        wallRight: "#e6d0a8",
+        wallTrim: "#c89b60",
+        windowFrame: "#8c5c34",
+        skyDay: "#ffe5a8",
+        skyGolden: "#f5a65b",
+        skySunset: "#c9624b",
+        skyCloud: "#8e99a6",
+        floorA: "#c98e54",
+        floorB: "#bc8048",
+        floorEdge: "#7a4d28",
+        rugA: "#d86b56",
+        rugB: "#f2d6b3",
+        sofaTop: "#7f9b7d",
+        sofaSide: "#5e785c",
+        sofaBack: "#6d886b",
+        blanket: "#e8a598",
+        blanketFold: "#d48477",
+        woodDark: "#6e472b",
+        woodLight: "#9c6b43",
+        plantPot: "#b85d43",
+        plantLeaf: "#5a8f54",
+        plantLeafLight: "#7cb36d",
+        sunbeam: "rgba(255, 224, 130, 0.42)",
+        sunbeamBorder: "rgba(255, 240, 180, 0.72)",
+        ghostBeam: "rgba(255, 230, 150, 0.22)",
+        catFur: "#2c2426",
+        catHighlight: "#473a3d",
+        catChest: "#f7ecd7",
+        catEarInner: "#d98b82",
+        vacBody: "#ece7dd",
+        vacTop: "#4f5963",
+        vacAccent: "#e07a5f",
+      },
+
+      // Robot vacuum fixed looping route (array of [x, y] floor coordinates)
+      vacuumRoute: [
+        [2, 2], [3, 2], [4, 2], [5, 2], [6, 2],
+        [6, 3], [6, 4], [6, 5], [6, 6],
+        [5, 6], [4, 6], [3, 6], [2, 6],
+        [2, 5], [2, 4], [2, 3],
+      ],
+    };
+
+    /* =====================================================================
+       SOUND (Tiny WebAudio blips, zero external files)
+    ===================================================================== */
+    const Sound = {
+      ctx: null,
+      muted: false,
+      ensure() {
+        if (this.muted) return null;
+        if (!this.ctx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) this.ctx = new AC();
+        }
+        if (this.ctx && this.ctx.state === "suspended") {
+          this.ctx.resume().catch(() => {});
+        }
+        return this.ctx;
+      },
+      blip(freq, endFreq, dur, type = "sine", vol = 0.08) {
+        const ctx = this.ensure();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        osc.frequency.exponentialRampToValueAtTime(endFreq, now + dur);
+        gain.gain.setValueAtTime(vol, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + dur + 0.01);
+      },
+      step() { this.blip(320, 420, 0.08, "triangle", 0.06); },
+      jump() { this.blip(280, 560, 0.13, "triangle", 0.07); },
+      nap() { this.blip(440, 660, 0.18, "sine", 0.06); },
+      warm() { this.blip(523, 784, 0.16, "sine", 0.05); },
+      startle() { this.blip(420, 140, 0.22, "sawtooth", 0.06); },
+      stretch() { this.blip(300, 620, 0.18, "sine", 0.07); },
+    };
+
+    /* =====================================================================
+       ROOM LAYOUT (8 x 8 grid)
+       height: 0 = floor, 1 = sofa/plants, 2 = bookshelf/cat tree
+       comfort: 1 = normal, 2 = rug, 3 = sofa blanket
+    ===================================================================== */
+    function buildRoom() {
+      const N = CONFIG.gridSize;
+      const grid = [];
+      for (let y = 0; y < N; y++) {
+        const row = [];
+        for (let x = 0; x < N; x++) {
+          row.push({ x, y, height: 0, type: "floor", comfort: 1, blocksSun: false });
+        }
+        grid.push(row);
+      }
+
+      // Rug (comfort x2)
+      for (let y = 3; y <= 5; y++) {
+        for (let x = 3; x <= 5; x++) {
+          grid[y][x].type = "rug";
+          grid[y][x].comfort = CONFIG.rugMultiplier;
+        }
+      }
+
+      // Sofa along top-left wall (height 1)
+      const sofaCoords = [[0, 2], [0, 3], [0, 4], [0, 5]];
+      for (const [x, y] of sofaCoords) {
+        grid[y][x].type = "sofa";
+        grid[y][x].height = 1;
+      }
+      // Blanket on one sofa cushion (comfort x3!)
+      grid[3][0].type = "blanket";
+      grid[3][0].comfort = CONFIG.blanketMultiplier;
+
+      // Bookshelf on top-right wall (height 2, casts shadows)
+      [[3, 0], [4, 0]].forEach(([x, y]) => {
+        grid[y][x].type = "bookshelf";
+        grid[y][x].height = 2;
+        grid[y][x].blocksSun = true;
+      });
+
+      // Cat tree in the back corner (height 2, fun perch)
+      grid[1][6].type = "cattree_base";
+      grid[1][6].height = 1;
+      grid[0][6].type = "cattree";
+      grid[0][6].height = 2;
+
+      // Plant pots (height 1, cast mild shadows)
+      grid[0][1].type = "plant";
+      grid[0][1].height = 1;
+      grid[0][1].blocksSun = true;
+
+      grid[7][0].type = "plant";
+      grid[7][0].height = 1;
+      grid[7][0].blocksSun = true;
+
+      grid[7][7].type = "plant";
+      grid[7][7].height = 1;
+
+      return grid;
+    }
+
+    /* =====================================================================
+       SUNBEAM PATH
+       Two window-shaped patches slide diagonally across the room over the
+       40 turns. Shadows from tall furniture cut the beams.
+    ===================================================================== */
+    function getRawSunbeamTiles(turn) {
+      // Progress slides smoothly from left/top-left toward bottom-right
+      const t = turn - 1;
+      const tiles = new Set();
+
+      // Primary beam (3x2 window shape) bouncing back gently for rich play
+      const phase1 = t % 12;
+      const bx1 = Math.floor(phase1 * 0.55) + 1;
+      const by1 = Math.floor(phase1 * 0.45) + 1;
+      for (let dy = 0; dy < 2; dy++) {
+        for (let dx = 0; dx < 2; dx++) {
+          const x = bx1 + dx;
+          const y = by1 + dy;
+          if (x >= 0 && x < CONFIG.gridSize && y >= 0 && y < CONFIG.gridSize) {
+            tiles.add(`${x},${y}`);
+          }
+        }
+      }
+
+      // Secondary beam (hits sofa blanket, rug, and cat tree during afternoon)
+      const secCycle = [
+        [0, 3], [0, 4], [1, 3], [1, 4],
+        [2, 3], [2, 4], [3, 4], [3, 5],
+        [4, 4], [4, 5], [5, 3], [5, 4],
+        [5, 2], [6, 1], [6, 0], [5, 0],
+        [4, 1], [3, 2], [2, 2], [1, 2],
+      ];
+      const idx = t % secCycle.length;
+      const [sx, sy] = secCycle[idx];
+      const [sx2, sy2] = secCycle[(idx + 1) % secCycle.length];
+      tiles.add(`${sx},${sy}`);
+      tiles.add(`${sx2},${sy2}`);
+
+      return tiles;
+    }
+
+    function getSunbeamSetForTurn(turn, room) {
+      const raw = getRawSunbeamTiles(turn);
+      const result = new Set();
+
+      // Shadow check: a tall tile (height 2) casts a shadow 1 tile along (+1, +1)
+      // for any tile strictly lower than it.
+      for (const key of raw) {
+        const [x, y] = key.split(",").map(Number);
+        const cell = room[y][x];
+        const casterX = x - 1;
+        const casterY = y - 1;
+        let inShadow = false;
+        if (casterX >= 0 && casterY >= 0) {
+          const caster = room[casterY][casterX];
+          if (caster.blocksSun && caster.height > cell.height) {
+            inShadow = true;
+          }
+        }
+        if (!inShadow) {
+          result.add(key);
+        }
+      }
+      return result;
+    }
+
+    function isCloudTurn(turn) {
+      return CONFIG.cloudTurns.includes(turn);
+    }
+
+    function cloudWarningLevel(turn) {
+      // Returns 0 (none), 1 (2 turns ahead), 2 (1 turn ahead), 3 (cloud active)
+      if (isCloudTurn(turn)) return 3;
+      if (isCloudTurn(turn + 1)) return 2;
+      if (isCloudTurn(turn + 2)) return 1;
+      return 0;
+    }
+
+    /* =====================================================================
+       GAME STATE
+    ===================================================================== */
+    const STORAGE_KEY = "sunbeam_nap_best_v1";
+    let state = null;
+    let bestScore = parseInt(localStorage.getItem(STORAGE_KEY) || "0", 10) || 0;
+    let hasMovedOnce = false;
+
+    function createInitialState() {
+      const room = buildRoom();
+      return {
+        room,
+        turn: 1,
+        warmth: 0,
+        napStreak: 0,
+        longestStreak: 0,
+        stretchesLeft: 1,
+        stretchMode: false,
+        cat: {
+          x: 4, y: 4,
+          drawX: 4, drawY: 4, drawZ: 0,
+          napping: false,
+          facing: 1, // 1 right, -1 left
+          startleTimer: 0,
+        },
+        vacIndex: 0,
+        vacDrawX: CONFIG.vacuumRoute[0][0],
+        vacDrawY: CONFIG.vacuumRoute[0][1],
+        anim: null,          // { type, start, dur, from, to, onDone }
+        floaters: [],        // { x, y, z, text, color, life, maxLife }
+        motes: createMotes(26),
+        hoverTile: null,
+        gameOver: false,
+      };
+    }
+
+    function createMotes(count) {
+      const arr = [];
+      for (let i = 0; i < count; i++) {
+        arr.push({
+          x: Math.random() * CONFIG.gridSize,
+          y: Math.random() * CONFIG.gridSize,
+          z: 0.2 + Math.random() * 1.9,
+          speed: 0.15 + Math.random() * 0.25,
+          phase: Math.random() * Math.PI * 2,
+          size: 1.5 + Math.random() * 2,
+        });
+      }
+      return arr;
+    }
+
+    /* =====================================================================
+       CANVAS & ISOMETRIC PROJECTION
+    ===================================================================== */
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+
+    let view = { w: 800, h: 600, tileW: 72, tileH: 36, originX: 400, originY: 160, dpr: 1 };
+
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
+      canvas.style.width = w + "px";
+      canvas.style.height = h + "px";
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      // Fit 8x8 isometric diamond + walls comfortably inside any screen
+      const maxTileWByWidth = (w * 0.88) / CONFIG.gridSize;
+      const maxTileWByHeight = (h * 0.62) / (CONFIG.gridSize * 0.55);
+      const tileW = Math.max(36, Math.min(84, Math.floor(Math.min(maxTileWByWidth, maxTileWByHeight))));
+      const tileH = Math.floor(tileW * 0.5);
+
+      const diamondH = CONFIG.gridSize * tileH;
+      const originX = Math.floor(w * 0.5);
+      const originY = Math.floor((h - diamondH) * 0.5 + tileH * 1.35);
+
+      view = { w, h, tileW, tileH, originX, originY, dpr };
+    }
+
+    function isoToScreen(x, y, z = 0) {
+      return {
+        sx: view.originX + (x - y) * (view.tileW * 0.5),
+        sy: view.originY + (x + y) * (view.tileH * 0.5) - z * (view.tileH * 0.92),
+      };
+    }
+
+    function pickTile(clientX, clientY) {
+      // Iterate front-to-back so raised furniture picks accurately
+      const rect = canvas.getBoundingClientRect();
+      const px = clientX - rect.left;
+      const py = clientY - rect.top;
+      const N = CONFIG.gridSize;
+      for (let sum = (N - 1) * 2; sum >= 0; sum--) {
+        for (let x = 0; x < N; x++) {
+          const y = sum - x;
+          if (y < 0 || y >= N) continue;
+          const cell = state.room[y][x];
+          const { sx, sy } = isoToScreen(x, y, cell.height);
+          const dx = Math.abs(px - sx) / (view.tileW * 0.5);
+          const dy = Math.abs(py - sy) / (view.tileH * 0.5);
+          if (dx + dy <= 1.05) {
+            return { x, y };
+          }
+        }
+      }
+      return null;
+    }
+
+    /* =====================================================================
+       MOVEMENT & RULES
+    ===================================================================== */
+    function getReachableTiles() {
+      const range = state.stretchMode ? CONFIG.stretchRange : 1;
+      const N = CONFIG.gridSize;
+      const start = state.cat;
+      const reachable = new Set();
+
+      if (range === 1) {
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            if (dx === 0 && dy === 0) continue;
+            const nx = start.x + dx;
+            const ny = start.y + dy;
+            if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
+            if (state.room[ny][nx].height <= state.room[start.y][start.x].height + CONFIG.maxJumpHeight) {
+              reachable.add(`${nx},${ny}`);
+            }
+          }
+        }
+      } else {
+        // BFS up to stretchRange steps obeying height jump rule
+        const queue = [{ x: start.x, y: start.y, d: 0 }];
+        const visited = new Map();
+        visited.set(`${start.x},${start.y}`, 0);
+        while (queue.length) {
+          const cur = queue.shift();
+          if (cur.d >= range) continue;
+          const curH = state.room[cur.y][cur.x].height;
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              if (dx === 0 && dy === 0) continue;
+              const nx = cur.x + dx;
+              const ny = cur.y + dy;
+              if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
+              if (state.room[ny][nx].height > curH + CONFIG.maxJumpHeight) continue;
+              const key = `${nx},${ny}`;
+              if (!visited.has(key) || visited.get(key) > cur.d + 1) {
+                visited.set(key, cur.d + 1);
+                reachable.add(key);
+                queue.push({ x: nx, y: ny, d: cur.d + 1 });
+              }
+            }
+          }
+        }
+      }
+      return reachable;
+    }
+
+    function addFloater(x, y, z, text, color = "#ffe399") {
+      state.floaters.push({ x, y, z, text, color, life: 0, maxLife: 1.15 });
+    }
+
+    function hideHint() {
+      if (!hasMovedOnce) {
+        hasMovedOnce = true;
+        document.getElementById("hint-line").classList.add("hidden");
+      }
+    }
+
+    function advanceVacuumAndCheckStartle() {
+      state.vacIndex = (state.vacIndex + 1) % CONFIG.vacuumRoute.length;
+      const [vx, vy] = CONFIG.vacuumRoute[state.vacIndex];
+
+      // Startle if vacuum reaches the cat's tile
+      if (vx === state.cat.x && vy === state.cat.y) {
+        state.napStreak = 0;
+        state.cat.napping = false;
+        state.cat.startleTimer = 1.0;
+        Sound.startle();
+
+        // Hop 1 tile away to the first valid neighbor
+        const neighbors = [
+          [0, -1], [1, 0], [0, 1], [-1, 0],
+          [1, -1], [1, 1], [-1, 1], [-1, -1],
+        ];
+        const curH = state.room[state.cat.y][state.cat.x].height;
+        for (const [dx, dy] of neighbors) {
+          const nx = state.cat.x + dx;
+          const ny = state.cat.y + dy;
+          if (nx < 0 || ny < 0 || nx >= CONFIG.gridSize || ny >= CONFIG.gridSize) continue;
+          if (nx === vx && ny === vy) continue;
+          if (state.room[ny][nx].height <= curH + CONFIG.maxJumpHeight) {
+            state.cat.x = nx;
+            state.cat.y = ny;
+            break;
+          }
+        }
+        addFloater(state.cat.x, state.cat.y, state.room[state.cat.y][state.cat.x].height + 1.0, "!", "#ff8d70");
+      }
+    }
+
+    function resolveTurn(action, targetX, targetY) {
+      if (state.anim || state.gameOver) return;
+      hideHint();
+
+      const fromX = state.cat.x;
+      const fromY = state.cat.y;
+      const fromZ = state.room[fromY][fromX].height;
+      const oldVacX = CONFIG.vacuumRoute[state.vacIndex][0];
+      const oldVacY = CONFIG.vacuumRoute[state.vacIndex][1];
+
+      const isStretch = action === "move" && state.stretchMode;
+      if (isStretch) {
+        state.stretchesLeft = Math.max(0, state.stretchesLeft - 1);
+        state.stretchMode = false;
+        Sound.stretch();
+      }
+
+      if (action === "move") {
+        state.cat.napping = false;
+        state.napStreak = 0;
+        state.cat.facing = targetX >= fromX ? 1 : -1;
+        const toZ = state.room[targetY][targetX].height;
+        if (!isStretch) {
+          if (toZ > fromZ) Sound.jump();
+          else Sound.step();
+        }
+        state.cat.x = targetX;
+        state.cat.y = targetY;
+
+        state.anim = {
+          type: "move",
+          start: performance.now(),
+          dur: CONFIG.moveAnimMs,
+          fromX, fromY, fromZ,
+          toX: targetX, toY: targetY, toZ,
+          oldVacX, oldVacY,
+          isNap: false,
+        };
+      } else {
+        // Nap in place
+        state.cat.napping = true;
+        Sound.nap();
+        state.anim = {
+          type: "nap",
+          start: performance.now(),
+          dur: CONFIG.napAnimMs,
+          fromX, fromY, fromZ,
+          toX: fromX, toY: fromY, toZ: fromZ,
+          oldVacX, oldVacY,
+          isNap: true,
+        };
+      }
+    }
+
+    function finishTurn(isNap) {
+      const cell = state.room[state.cat.y][state.cat.x];
+      const sunSet = getSunbeamSetForTurn(state.turn, state.room);
+      const cloudy = isCloudTurn(state.turn);
+      const inSun = !cloudy && sunSet.has(`${state.cat.x},${state.cat.y}`);
+
+      let gained = 0;
+      if (isNap) {
+        if (inSun) {
+          state.napStreak += 1;
+          if (state.napStreak > state.longestStreak) state.longestStreak = state.napStreak;
+          const base = CONFIG.warmthNapInSun + (state.napStreak - 1) * CONFIG.warmthNapStreakBonus;
+          gained = base * cell.comfort;
+          Sound.warm();
+        } else {
+          state.napStreak = 0;
+        }
+      } else {
+        if (inSun) {
+          gained = CONFIG.warmthMoveInSun * cell.comfort;
+          Sound.warm();
+        }
+      }
+
+      if (gained > 0) {
+        state.warmth += gained;
+        const label = cell.comfort > 1 ? `+${gained} (${cell.comfort}x)` : `+${gained}`;
+        addFloater(state.cat.x, state.cat.y, cell.height + 1.05, label, "#ffd670");
+      } else if (isNap) {
+        addFloater(state.cat.x, state.cat.y, cell.height + 1.05, cloudy ? "CLOUD" : "SHADE", "#b5c2d1");
+      }
+
+      // Advance vacuum after scoring
+      advanceVacuumAndCheckStartle();
+
+      // Advance turn
+      if (state.turn >= CONFIG.totalTurns) {
+        state.gameOver = true;
+        if (state.warmth > bestScore) {
+          bestScore = state.warmth;
+          localStorage.setItem(STORAGE_KEY, String(bestScore));
+        }
+        showRecap();
+      } else {
+        state.turn += 1;
+      }
+
+      updateHUD();
+    }
+
+    /* =====================================================================
+       UI UPDATES
+    ===================================================================== */
+    function updateHUD() {
+      document.getElementById("hud-warmth").textContent = `WARMTH ${state.warmth}`;
+      document.getElementById("hud-turn").textContent = `TURN ${state.turn}/${CONFIG.totalTurns}`;
+
+      const streakEl = document.getElementById("hud-streak");
+      if (state.napStreak > 0) {
+        streakEl.style.display = "block";
+        streakEl.textContent = `NAP x${state.napStreak}`;
+      } else {
+        streakEl.style.display = "none";
+      }
+
+      const cloudEl = document.getElementById("hud-cloud");
+      const warn = cloudWarningLevel(state.turn);
+      if (warn === 3) {
+        cloudEl.style.display = "block";
+        cloudEl.textContent = "CLOUDY";
+      } else if (warn === 2) {
+        cloudEl.style.display = "block";
+        cloudEl.textContent = "CLOUD IN 1";
+      } else if (warn === 1) {
+        cloudEl.style.display = "block";
+        cloudEl.textContent = "CLOUD IN 2";
+      } else {
+        cloudEl.style.display = "none";
+      }
+
+      const stretchBtn = document.getElementById("btn-stretch");
+      stretchBtn.textContent = `STRETCH (${state.stretchesLeft})`;
+      stretchBtn.disabled = state.stretchesLeft <= 0 || state.gameOver;
+      stretchBtn.classList.toggle("active", state.stretchMode);
+
+      document.getElementById("btn-nap").disabled = state.gameOver;
+    }
+
+    function showRecap() {
+      document.getElementById("recap-warmth").textContent = state.warmth;
+      document.getElementById("recap-streak").textContent = state.longestStreak;
+      document.getElementById("recap-best").textContent = bestScore;
+      document.getElementById("recap").classList.add("show");
+    }
+
+    function restart() {
+      document.getElementById("recap").classList.remove("show");
+      state = createInitialState();
+      updateHUD();
+    }
+
+    /* =====================================================================
+       DRAWING HELPERS (Isometric pixel style)
+    ===================================================================== */
+    function drawDiamond(sx, sy, w, h, fill, stroke = null, lineWidth = 1) {
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - h * 0.5);
+      ctx.lineTo(sx + w * 0.5, sy);
+      ctx.lineTo(sx, sy + h * 0.5);
+      ctx.lineTo(sx - w * 0.5, sy);
+      ctx.closePath();
+      if (fill) {
+        ctx.fillStyle = fill;
+        ctx.fill();
+      }
+      if (stroke) {
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = lineWidth;
+        ctx.stroke();
+      }
+    }
+
+    function drawBox(x, y, baseZ, boxH, topColor, leftColor, rightColor, stroke = "rgba(40,25,15,0.22)") {
+      const { sx, sy } = isoToScreen(x, y, baseZ);
+      const w = view.tileW;
+      const h = view.tileH;
+      const ph = boxH * (view.tileH * 0.92);
+
+      // Left face
+      ctx.beginPath();
+      ctx.moveTo(sx - w * 0.5, sy);
+      ctx.lineTo(sx, sy + h * 0.5);
+      ctx.lineTo(sx, sy + h * 0.5 - ph);
+      ctx.lineTo(sx - w * 0.5, sy - ph);
+      ctx.closePath();
+      ctx.fillStyle = leftColor;
+      ctx.fill();
+      if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1; ctx.stroke(); }
+
+      // Right face
+      ctx.beginPath();
+      ctx.moveTo(sx + w * 0.5, sy);
+      ctx.lineTo(sx, sy + h * 0.5);
+      ctx.lineTo(sx, sy + h * 0.5 - ph);
+      ctx.lineTo(sx + w * 0.5, sy - ph);
+      ctx.closePath();
+      ctx.fillStyle = rightColor;
+      ctx.fill();
+      if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1; ctx.stroke(); }
+
+      // Top face
+      drawDiamond(sx, sy - ph, w, h, topColor, stroke, 1);
+    }
+
+    function drawWallsAndWindow() {
+      const C = CONFIG.colors;
+      const N = CONFIG.gridSize;
+      const wallH = view.tileH * 3.1;
+
+      const top = isoToScreen(0, 0, 0);
+      const leftCorner = isoToScreen(0, N, 0);
+      const rightCorner = isoToScreen(N, 0, 0);
+
+      // Left wall
+      ctx.beginPath();
+      ctx.moveTo(top.sx, top.sy - view.tileH * 0.5);
+      ctx.lineTo(leftCorner.sx - view.tileW * 0.5, leftCorner.sy);
+      ctx.lineTo(leftCorner.sx - view.tileW * 0.5, leftCorner.sy - wallH);
+      ctx.lineTo(top.sx, top.sy - view.tileH * 0.5 - wallH);
+      ctx.closePath();
+      ctx.fillStyle = C.wallLeft;
+      ctx.fill();
+      ctx.strokeStyle = C.wallTrim;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Right wall
+      ctx.beginPath();
+      ctx.moveTo(top.sx, top.sy - view.tileH * 0.5);
+      ctx.lineTo(rightCorner.sx + view.tileW * 0.5, rightCorner.sy);
+      ctx.lineTo(rightCorner.sx + view.tileW * 0.5, rightCorner.sy - wallH);
+      ctx.lineTo(top.sx, top.sy - view.tileH * 0.5 - wallH);
+      ctx.closePath();
+      ctx.fillStyle = C.wallRight;
+      ctx.fill();
+      ctx.strokeStyle = C.wallTrim;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Window on the left wall
+      const progress = (state.turn - 1) / Math.max(1, CONFIG.totalTurns - 1);
+      const warn = cloudWarningLevel(state.turn);
+
+      const p1 = isoToScreen(0, 2.2, 0.9);
+      const p2 = isoToScreen(0, 5.2, 0.9);
+      const winH = view.tileH * 1.85;
+
+      ctx.beginPath();
+      ctx.moveTo(p1.sx, p1.sy);
+      ctx.lineTo(p2.sx, p2.sy);
+      ctx.lineTo(p2.sx, p2.sy - winH);
+      ctx.lineTo(p1.sx, p1.sy - winH);
+      ctx.closePath();
+
+      // Sky gradient shifts from honey day -> golden hour -> sunset
+      let skyColor = C.skyDay;
+      if (progress > 0.72) skyColor = C.skySunset;
+      else if (progress > 0.42) skyColor = C.skyGolden;
+      if (warn === 3) skyColor = C.skyCloud;
+
+      ctx.fillStyle = skyColor;
+      ctx.fill();
+
+      // Clip to window for sun arc and cloud shadow
+      ctx.save();
+      ctx.clip();
+
+      // Sun moving along an arc inside/above the window
+      const sunX = p1.sx + (p2.sx - p1.sx) * progress;
+      const sunArc = Math.sin(progress * Math.PI) * winH * 0.48;
+      const sunY = (p1.sy + p2.sy) * 0.5 - winH * 0.32 - sunArc;
+      const sunR = Math.max(8, view.tileW * 0.16);
+      ctx.fillStyle = warn === 3 ? "#cfd8e3" : "#fff5cc";
+      ctx.beginPath();
+      ctx.arc(sunX, sunY, sunR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Cloud shadow creeping across window when announced 2 turns ahead
+      if (warn > 0) {
+        const cover = warn === 1 ? 0.32 : warn === 2 ? 0.68 : 1.0;
+        const wLeft = Math.min(p1.sx, p2.sx);
+        const wRight = Math.max(p1.sx, p2.sx);
+        const wTop = Math.min(p1.sy, p2.sy) - winH - 10;
+        ctx.fillStyle = "rgba(72, 86, 102, 0.58)";
+        ctx.fillRect(wLeft, wTop, (wRight - wLeft) * cover, winH + 50);
+      }
+      ctx.restore();
+
+      // Window frame & mullions
+      ctx.strokeStyle = C.windowFrame;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(p1.sx, p1.sy);
+      ctx.lineTo(p2.sx, p2.sy);
+      ctx.lineTo(p2.sx, p2.sy - winH);
+      ctx.lineTo(p1.sx, p1.sy - winH);
+      ctx.closePath();
+      ctx.stroke();
+
+      // Center mullion
+      const mx = (p1.sx + p2.sx) * 0.5;
+      const my = (p1.sy + p2.sy) * 0.5;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(mx, my);
+      ctx.lineTo(mx, my - winH);
+      ctx.moveTo(p1.sx, p1.sy - winH * 0.5);
+      ctx.lineTo(p2.sx, p2.sy - winH * 0.5);
+      ctx.stroke();
+    }
+
+    function drawFloorAndFurniture(sunSet, ghostSets, reachableSet) {
+      const C = CONFIG.colors;
+      const N = CONFIG.gridSize;
+
+      // Draw dotted vacuum route beneath furniture/entities
+      ctx.save();
+      ctx.strokeStyle = "rgba(55, 42, 34, 0.45)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 5]);
+      ctx.beginPath();
+      CONFIG.vacuumRoute.forEach(([vx, vy], i) => {
+        const p = isoToScreen(vx, vy, 0.02);
+        if (i === 0) ctx.moveTo(p.sx, p.sy);
+        else ctx.lineTo(p.sx, p.sy);
+      });
+      ctx.closePath();
+      ctx.stroke();
+      ctx.restore();
+
+      for (let sum = 0; sum <= (N - 1) * 2; sum++) {
+        for (let x = 0; x < N; x++) {
+          const y = sum - x;
+          if (y < 0 || y >= N) continue;
+          const cell = state.room[y][x];
+          const key = `${x},${y}`;
+          const isAlt = (x + y) % 2 === 0;
+          const { sx, sy } = isoToScreen(x, y, 0);
+
+          // Base floor tile
+          let floorFill = isAlt ? C.floorA : C.floorB;
+          if (cell.type === "rug") floorFill = isAlt ? C.rugA : C.rugB;
+          drawDiamond(sx, sy, view.tileW, view.tileH, floorFill, "rgba(70,40,20,0.2)", 1);
+
+          // Floor edge thickness on front edges
+          if (x === N - 1 || y === N - 1) {
+            drawBox(x, y, -0.18, 0.18, null, C.floorEdge, "#5c381c", null);
+          }
+
+          // Furniture
+          if (cell.type === "sofa") {
+            drawBox(x, y, 0, 1, C.sofaTop, C.sofaSide, C.sofaBack);
+          } else if (cell.type === "blanket") {
+            drawBox(x, y, 0, 1, C.blanket, C.blanketFold, C.sofaBack);
+            const top = isoToScreen(x, y, 1.01);
+            drawDiamond(top.sx, top.sy, view.tileW * 0.65, view.tileH * 0.65, "#f5c2b5", C.blanketFold, 1.5);
+          } else if (cell.type === "bookshelf") {
+            drawBox(x, y, 0, 2, C.woodLight, C.woodDark, "#54341e");
+            // Tiny pixel book stripes on left face
+            const b = isoToScreen(x, y, 0.6);
+            ctx.fillStyle = "#c95b48";
+            ctx.fillRect(b.sx - view.tileW * 0.28, b.sy - 6, 6, 9);
+            ctx.fillStyle = "#6c9a8b";
+            ctx.fillRect(b.sx - view.tileW * 0.18, b.sy - 4, 6, 9);
+          } else if (cell.type === "cattree_base") {
+            drawBox(x, y, 0, 1, "#d9b98b", "#a8875a", "#8f6f44");
+          } else if (cell.type === "cattree") {
+            drawBox(x, y, 0, 2, "#e5cba0", "#b89566", "#99784c");
+          } else if (cell.type === "plant") {
+            drawBox(x, y, 0, 0.6, C.plantPot, "#964631", "#7a3725");
+            const p = isoToScreen(x, y, 0.95);
+            ctx.fillStyle = C.plantLeaf;
+            ctx.beginPath();
+            ctx.arc(p.sx - 6, p.sy, view.tileW * 0.15, 0, Math.PI * 2);
+            ctx.arc(p.sx + 6, p.sy + 2, view.tileW * 0.14, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = C.plantLeafLight;
+            ctx.beginPath();
+            ctx.arc(p.sx, p.sy - 6, view.tileW * 0.14, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          const topPos = isoToScreen(x, y, cell.height);
+
+          // Ghost sunbeams (next 3 turns)
+          for (let g = ghostSets.length - 1; g >= 0; g--) {
+            if (ghostSets[g].has(key)) {
+              const alpha = g === 0 ? 0.34 : g === 1 ? 0.2 : 0.11;
+              drawDiamond(
+                topPos.sx, topPos.sy, view.tileW * 0.92, view.tileH * 0.92,
+                null, `rgba(255, 232, 150, ${alpha})`, 2
+              );
+            }
+          }
+
+          // Active sunbeam (unless cloudy)
+          if (!isCloudTurn(state.turn) && sunSet.has(key)) {
+            drawDiamond(
+              topPos.sx, topPos.sy, view.tileW * 0.95, view.tileH * 0.95,
+              C.sunbeam, C.sunbeamBorder, 1.5
+            );
+          }
+
+          // Reachable tile highlight
+          if (!state.gameOver && !state.anim && reachableSet.has(key)) {
+            const isHover = state.hoverTile && state.hoverTile.x === x && state.hoverTile.y === y;
+            drawDiamond(
+              topPos.sx, topPos.sy, view.tileW * 0.82, view.tileH * 0.82,
+              isHover ? "rgba(255, 244, 200, 0.35)" : "rgba(255, 255, 255, 0.11)",
+              isHover ? "#fff3c4" : "rgba(255, 243, 196, 0.48)",
+              isHover ? 2 : 1
+            );
+          }
+
+          // Draw vacuum if on this depth cell
+          const vx = Math.round(state.vacDrawX);
+          const vy = Math.round(state.vacDrawY);
+          if (vx === x && vy === y) {
+            drawVacuum(state.vacDrawX, state.vacDrawY);
+          }
+
+          // Draw cat if on this depth cell
+          const cx = Math.round(state.cat.drawX);
+          const cy = Math.round(state.cat.drawY);
+          if (cx === x && cy === y) {
+            drawCat(state.cat.drawX, state.cat.drawY, state.cat.drawZ, timeSec);
+          }
+        }
+      }
+    }
+
+    function drawVacuum(x, y) {
+      const C = CONFIG.colors;
+      const { sx, sy } = isoToScreen(x, y, 0.08);
+      const r = view.tileW * 0.24;
+
+      // Shadow
+      ctx.fillStyle = "rgba(0,0,0,0.28)";
+      ctx.beginPath();
+      ctx.ellipse(sx, sy + 5, r, r * 0.52, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Body
+      ctx.fillStyle = C.vacBody;
+      ctx.beginPath();
+      ctx.ellipse(sx, sy, r, r * 0.52, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = C.vacTop;
+      ctx.beginPath();
+      ctx.ellipse(sx, sy - 3, r * 0.82, r * 0.42, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Tiny power LED
+      ctx.fillStyle = C.vacAccent;
+      ctx.beginPath();
+      ctx.arc(sx, sy - 3, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    function drawCat(x, y, z, t) {
+      const C = CONFIG.colors;
+      const { sx, sy } = isoToScreen(x, y, z);
+      const s = Math.max(0.75, view.tileW / 68);
+
+      // Gentle breathe / startle hop
+      const breathe = state.cat.napping ? Math.sin(t * 2.4) * 1.3 : Math.sin(t * 3.8) * 0.8;
+      const startleHop = state.cat.startleTimer > 0 ? Math.sin(state.cat.startleTimer * Math.PI) * 16 : 0;
+
+      // Shadow
+      ctx.fillStyle = "rgba(30, 18, 12, 0.34)";
+      ctx.beginPath();
+      ctx.ellipse(sx, sy + 2 * s, 14 * s, 7 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.save();
+      ctx.translate(sx, sy - startleHop);
+      ctx.scale(state.cat.facing * s, s);
+
+      if (state.cat.napping) {
+        // Curled loaf pose
+        ctx.fillStyle = C.catFur;
+        ctx.beginPath();
+        ctx.ellipse(0, -6 + breathe * 0.4, 15, 9, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // Tail tucked
+        ctx.fillStyle = C.catHighlight;
+        ctx.fillRect(-13, -3, 10, 4);
+        // Head tucked on side
+        ctx.fillStyle = C.catFur;
+        ctx.beginPath();
+        ctx.arc(8, -10 + breathe * 0.4, 7.5, 0, Math.PI * 2);
+        ctx.fill();
+        // Cream chest patch
+        ctx.fillStyle = C.catChest;
+        ctx.beginPath();
+        ctx.ellipse(9, -6 + breathe * 0.4, 4, 3, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // Ears
+        ctx.fillStyle = C.catFur;
+        ctx.beginPath();
+        ctx.moveTo(4, -15); ctx.lineTo(6, -21); ctx.lineTo(10, -16);
+        ctx.moveTo(10, -15); ctx.lineTo(13, -21); ctx.lineTo(15, -14);
+        ctx.fill();
+        // Closed happy eyes
+        ctx.strokeStyle = "#f7ecd7";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(7, -10); ctx.lineTo(11, -10);
+        ctx.stroke();
+      } else {
+        // Sitting upright pose
+        ctx.fillStyle = C.catFur;
+        ctx.beginPath();
+        ctx.ellipse(0, -10 + breathe * 0.4, 10, 12, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // Tail upright
+        ctx.strokeStyle = C.catFur;
+        ctx.lineWidth = 4;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(-8, -4);
+        ctx.quadraticCurveTo(-18, -14, -13, -22 + Math.sin(t * 4) * 2);
+        ctx.stroke();
+        // Cream chest patch
+        ctx.fillStyle = C.catChest;
+        ctx.beginPath();
+        ctx.ellipse(4, -9 + breathe * 0.4, 5, 7, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // Head
+        ctx.fillStyle = C.catFur;
+        ctx.beginPath();
+        ctx.arc(3, -22 + breathe * 0.5, 8.5, 0, Math.PI * 2);
+        ctx.fill();
+        // Ears (flatten when startled)
+        const earLift = state.cat.startleTimer > 0 ? -2 : 7;
+        ctx.fillStyle = C.catFur;
+        ctx.beginPath();
+        ctx.moveTo(-3, -26); ctx.lineTo(-4, -26 - earLift); ctx.lineTo(2, -28);
+        ctx.moveTo(4, -28); ctx.lineTo(9, -26 - earLift); ctx.lineTo(10, -25);
+        ctx.fill();
+        // Inner ear
+        ctx.fillStyle = C.catEarInner;
+        ctx.fillRect(-1, -29, 2, 2);
+        ctx.fillRect(6, -29, 2, 2);
+        // Eyes
+        ctx.fillStyle = "#ffe399";
+        ctx.fillRect(2, -24 + breathe * 0.5, 2.2, 2.5);
+        ctx.fillRect(7, -24 + breathe * 0.5, 2.2, 2.5);
+      }
+
+      ctx.restore();
+
+      // Rising "Zzz" when napping
+      if (state.cat.napping) {
+        const zPhase = (t * 0.9) % 1;
+        ctx.save();
+        ctx.font = `bold ${Math.round(11 * s)}px monospace`;
+        ctx.fillStyle = `rgba(255, 240, 195, ${1 - zPhase})`;
+        ctx.fillText("Z", sx + 12 * s, sy - (20 + zPhase * 22) * s);
+        const z2 = (zPhase + 0.45) % 1;
+        ctx.fillStyle = `rgba(255, 240, 195, ${0.85 * (1 - z2)})`;
+        ctx.fillText("z", sx + 19 * s, sy - (14 + z2 * 18) * s);
+        ctx.restore();
+      }
+    }
+
+    function drawMotes(sunSet, dt) {
+      if (isCloudTurn(state.turn)) return;
+      ctx.save();
+      for (const m of state.motes) {
+        m.z += m.speed * dt;
+        m.x += Math.sin(timeSec + m.phase) * dt * 0.08;
+        if (m.z > 2.4) {
+          m.z = 0.2;
+          m.x = Math.random() * CONFIG.gridSize;
+          m.y = Math.random() * CONFIG.gridSize;
+        }
+        const key = `${Math.floor(m.x)},${Math.floor(m.y)}`;
+        if (!sunSet.has(key)) continue;
+        const p = isoToScreen(m.x, m.y, m.z);
+        const alpha = 0.25 + 0.45 * Math.sin(timeSec * 2 + m.phase);
+        ctx.fillStyle = `rgba(255, 244, 196, ${Math.max(0.1, alpha)})`;
+        ctx.fillRect(p.sx, p.sy, m.size, m.size);
+      }
+      ctx.restore();
+    }
+
+    function drawFloaters(dt) {
+      ctx.save();
+      ctx.textAlign = "center";
+      ctx.font = "bold 15px monospace";
+      for (let i = state.floaters.length - 1; i >= 0; i--) {
+        const f = state.floaters[i];
+        f.life += dt;
+        if (f.life >= f.maxLife) {
+          state.floaters.splice(i, 1);
+          continue;
+        }
+        const prog = f.life / f.maxLife;
+        const p = isoToScreen(f.x, f.y, f.z + prog * 0.9);
+        ctx.globalAlpha = 1 - prog;
+        ctx.fillStyle = "#2b211a";
+        ctx.fillText(f.text, p.sx + 1, p.sy + 1);
+        ctx.fillStyle = f.color;
+        ctx.fillText(f.text, p.sx, p.sy);
+      }
+      ctx.restore();
+    }
+
+    /* =====================================================================
+       MAIN LOOP (requestAnimationFrame with easing)
+    ===================================================================== */
+    let lastTime = performance.now();
+    let timeSec = 0;
+
+    function easeOutCubic(t) {
+      return 1 - Math.pow(1 - t, 3);
+    }
+
+    function loop(now) {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+      timeSec = now / 1000;
+
+      // Update animation
+      if (state.anim) {
+        const a = state.anim;
+        const rawT = Math.min(1, (now - a.start) / a.dur);
+        const e = easeOutCubic(rawT);
+
+        if (a.type === "move") {
+          state.cat.drawX = a.fromX + (a.toX - a.fromX) * e;
+          state.cat.drawY = a.fromY + (a.toY - a.fromY) * e;
+          const arc = Math.sin(rawT * Math.PI) * 0.65;
+          state.cat.drawZ = a.fromZ + (a.toZ - a.fromZ) * e + arc;
+        }
+
+        const nextVacIdx = (state.vacIndex + 1) % CONFIG.vacuumRoute.length;
+        const [nvx, nvy] = CONFIG.vacuumRoute[nextVacIdx];
+        state.vacDrawX = a.oldVacX + (nvx - a.oldVacX) * e;
+        state.vacDrawY = a.oldVacY + (nvy - a.oldVacY) * e;
+
+        if (rawT >= 1) {
+          state.anim = null;
+          state.cat.drawX = state.cat.x;
+          state.cat.drawY = state.cat.y;
+          state.cat.drawZ = state.room[state.cat.y][state.cat.x].height;
+          finishTurn(a.isNap);
+          state.cat.drawX = state.cat.x;
+          state.cat.drawY = state.cat.y;
+          state.cat.drawZ = state.room[state.cat.y][state.cat.x].height;
+          const [vx, vy] = CONFIG.vacuumRoute[state.vacIndex];
+          state.vacDrawX = vx;
+          state.vacDrawY = vy;
+        }
+      } else {
+        state.cat.drawX = state.cat.x;
+        state.cat.drawY = state.cat.y;
+        state.cat.drawZ = state.room[state.cat.y][state.cat.x].height;
+        const [vx, vy] = CONFIG.vacuumRoute[state.vacIndex];
+        state.vacDrawX = vx;
+        state.vacDrawY = vy;
+      }
+
+      if (state.cat.startleTimer > 0) {
+        state.cat.startleTimer = Math.max(0, state.cat.startleTimer - dt * 2.5);
+      }
+
+      // Draw background
+      const grad = ctx.createLinearGradient(0, 0, 0, view.h);
+      grad.addColorStop(0, CONFIG.colors.bgTop);
+      grad.addColorStop(1, CONFIG.colors.bgBottom);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, view.w, view.h);
+
+      const sunSet = getSunbeamSetForTurn(state.turn, state.room);
+      const ghostSets = [
+        getSunbeamSetForTurn(Math.min(CONFIG.totalTurns, state.turn + 1), state.room),
+        getSunbeamSetForTurn(Math.min(CONFIG.totalTurns, state.turn + 2), state.room),
+        getSunbeamSetForTurn(Math.min(CONFIG.totalTurns, state.turn + 3), state.room),
+      ];
+      const reachableSet = getReachableTiles();
+
+      drawWallsAndWindow();
+      drawFloorAndFurniture(sunSet, ghostSets, reachableSet);
+      drawMotes(sunSet, dt);
+      drawFloaters(dt);
+
+      requestAnimationFrame(loop);
+    }
+
+    /* =====================================================================
+       INPUT: Touch (iPad Safari), Mouse, Keyboard
+    ===================================================================== */
+    function handleTileTap(tile) {
+      if (!tile || state.anim || state.gameOver) return;
+      if (tile.x === state.cat.x && tile.y === state.cat.y) {
+        resolveTurn("nap");
+        return;
+      }
+      const reachable = getReachableTiles();
+      if (reachable.has(`${tile.x},${tile.y}`)) {
+        resolveTurn("move", tile.x, tile.y);
+      }
+    }
+
+    canvas.addEventListener("pointermove", (e) => {
+      state.hoverTile = pickTile(e.clientX, e.clientY);
+    });
+
+    canvas.addEventListener("pointerdown", (e) => {
+      const tile = pickTile(e.clientX, e.clientY);
+      handleTileTap(tile);
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "r" || e.key === "R") {
+        restart();
+        return;
+      }
+      if (state.gameOver || state.anim) return;
+
+      if (e.key === " ") {
+        e.preventDefault();
+        resolveTurn("nap");
+        return;
+      }
+      if (e.key === "s" || e.key === "S") {
+        if (state.stretchesLeft > 0) {
+          state.stretchMode = !state.stretchMode;
+          updateHUD();
+        }
+        return;
+      }
+
+      const dirs = {
+        ArrowUp: [0, -1],
+        ArrowDown: [0, 1],
+        ArrowLeft: [-1, 0],
+        ArrowRight: [1, 0],
+      };
+      if (dirs[e.key]) {
+        e.preventDefault();
+        const [dx, dy] = dirs[e.key];
+        const nx = state.cat.x + dx;
+        const ny = state.cat.y + dy;
+        const reachable = getReachableTiles();
+        if (reachable.has(`${nx},${ny}`)) {
+          resolveTurn("move", nx, ny);
+        }
+      }
+    });
+
+    document.getElementById("btn-nap").addEventListener("click", () => resolveTurn("nap"));
+    document.getElementById("btn-stretch").addEventListener("click", () => {
+      if (state.stretchesLeft > 0 && !state.gameOver) {
+        state.stretchMode = !state.stretchMode;
+        updateHUD();
+      }
+    });
+    document.getElementById("btn-restart").addEventListener("click", restart);
+    document.getElementById("btn-play-again").addEventListener("click", restart);
+    document.getElementById("btn-mute").addEventListener("click", (e) => {
+      Sound.muted = !Sound.muted;
+      e.target.textContent = Sound.muted ? "SFX OFF" : "SFX ON";
+    });
+
+    window.addEventListener("resize", resize);
+
+    // Boot
+    resize();
+    state = createInitialState();
+    updateHUD();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

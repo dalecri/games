@@ -1,0 +1,1247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>TIDE CRAB</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #f5c39c;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Courier New", monospace;
+    touch-action: manipulation;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<script>
+// ============================================================================
+//  TIDE CRAB — EASY-TO-EDIT GAME KNOBS
+//  Change any of these values to tune the feel, difficulty, or colours!
+// ============================================================================
+const CONFIG = {
+  // Beach grid size (width x depth)
+  GRID_W: 9,
+  GRID_H: 7,
+
+  // How many shells the crab can carry at once
+  CARRY_LIMIT: 3,
+
+  // How many soakings end the run
+  MAX_SOAKINGS: 3,
+
+  // Fixed tide schedule for one full tide (12 turns).
+  // A tile is UNDERWATER when its sand height is LESS than the tide level.
+  // So tide 0 = all dry, tide 1 = height 0 wet, tide 2 = 0-1 wet, tide 3 = 0-2 wet.
+  TIDE_CYCLE: [0, 0, 1, 1, 2, 2, 3, 3, 2, 2, 1, 1],
+
+  // Number of full tides in a day (5 * 12 = 60 turns)
+  TIDES_PER_DAY: 5,
+
+  // Shell points
+  POINTS: {
+    plain: 10,
+    spiral: 25,
+    pearl: 60,
+    fullLoadBonus: 20
+  },
+
+  // Relative spawn chances when shells wash up (after tide falls)
+  SPAWN_WEIGHTS: {
+    plain: 62,
+    spiral: 28,
+    pearl: 10   // only appears on low tiles (height 0 or 1)
+  },
+
+  // Colour palette — late-afternoon beach
+  COLORS: {
+    skyTop:      '#f09c7b',
+    skyMid:      '#f7be95',
+    skyBot:      '#fce0b8',
+    sun:         '#fff4cf',
+    sunGlow:     'rgba(255, 240, 190, 0.35)',
+    waterTop:    '#62b3b2',
+    waterDeep:   '#3b8c94',
+    waterSide:   '#2d737d',
+    foam:        '#eefafa',
+    sandTop: [
+      '#d9b584', // height 0 (wet-ish shoreline sand)
+      '#e5c490', // height 1
+      '#eed19e', // height 2
+      '#f5ddae', // height 3
+      '#fae7bf'  // height 4 (high dune)
+    ],
+    sandLeft: [
+      '#b89265',
+      '#c5a06f',
+      '#d1ae7b',
+      '#dcb987',
+      '#e5c595'
+    ],
+    sandRight: [
+      '#9e7a50',
+      '#ab8659',
+      '#b89465',
+      '#c4a172',
+      '#cfa97d'
+    ],
+    crab:        '#e04c3c',
+    crabDark:    '#a82f25',
+    crabLight:   '#ff816b',
+    burrowDark:  '#4d3626',
+    burrowRim:   '#c79d6c',
+    uiBg:        'rgba(60, 38, 30, 0.72)',
+    uiText:      '#fff5e6',
+    uiAccent:    '#ffd166'
+  }
+};
+
+const TOTAL_TURNS = CONFIG.TIDE_CYCLE.length * CONFIG.TIDES_PER_DAY;
+const MAX_STAGES = 5;
+
+// ============================================================================
+//  CANVAS & AUDIO SETUP
+// ============================================================================
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+let viewW = 1, viewH = 1, dpr = 1;
+let tileW = 64, tileH = 32, elevH = 14, originX = 0, originY = 0;
+
+// Tiny WebAudio blips (no external sound files)
+let audioCtx = null;
+let muted = false;
+
+function playBlip(type) {
+  if (muted) return;
+  try {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (!audioCtx) return;
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+
+    if (type === 'step') {
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(220, now);
+      osc.frequency.exponentialRampToValueAtTime(300, now + 0.05);
+      gain.gain.setValueAtTime(0.05, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+      osc.start(now); osc.stop(now + 0.065);
+    } else if (type === 'pick') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(880, now + 0.11);
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+      osc.start(now); osc.stop(now + 0.14);
+    } else if (type === 'bank') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(440, now);
+      osc.frequency.setValueAtTime(660, now + 0.06);
+      osc.frequency.setValueAtTime(880, now + 0.12);
+      gain.gain.setValueAtTime(0.09, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      osc.start(now); osc.stop(now + 0.25);
+    } else if (type === 'soak') {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(240, now);
+      osc.frequency.exponentialRampToValueAtTime(90, now + 0.22);
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      osc.start(now); osc.stop(now + 0.25);
+    } else if (type === 'dig') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(190, now);
+      osc.frequency.exponentialRampToValueAtTime(110, now + 0.15);
+      gain.gain.setValueAtTime(0.09, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+      osc.start(now); osc.stop(now + 0.18);
+    }
+  } catch (_) {}
+}
+
+// ============================================================================
+//  GAME STATE
+// ============================================================================
+const BURROW = { x: 4, y: 0 };
+let heights = [];           // heights[y][x] in 0..4
+let shells = [];            // { x, y, type: 'plain'|'spiral'|'pearl', bob }
+let sparkles = [];          // { x, y, type } — spawn spots 1 turn ahead
+let floatingMarkers = [];   // { x, y, type, ttl } — where dropped shells float
+let popups = [];            // { x, y, text, color, life, maxLife }
+let bankedPile = [];        // types banked at burrow
+
+let crab = { x: 4, y: 1 };
+let visualCrab = { x: 4, y: 1 };
+let moveAnim = null;        // { fromX, fromY, toX, toY, t, dur, hop }
+let clawTimer = 0;
+
+let turn = 0;
+let carried = [];           // array of shell types
+let score = 0;
+let bestScore = 0;
+let stage = 1;
+let movesLeft = 8;
+let stageClearBanner = 0;
+let soakings = 0;
+let digAvailable = true;
+let dugInThisTurn = false;
+let gameOver = false;
+let gameOverReason = '';    // 'day' | 'soaked'
+
+let hasMovedOnce = false;
+let hintAlpha = 1;
+
+// Interaction state
+let hoverTile = null;
+let gaugeHover = false;     // hold or hover the tide gauge for ghost overlay
+let gaugeRect = { x: 0, y: 0, w: 0, h: 0 };
+let digBtnRect = { x: 0, y: 0, w: 0, h: 0 };
+let muteBtnRect = { x: 0, y: 0, w: 0, h: 0 };
+let restartBtnRect = { x: 0, y: 0, w: 0, h: 0 };
+
+// Tide wave smoothing
+let visualTide = 0;
+let lastTime = 0;
+let animClock = 0;
+
+// Load best score safely
+try {
+  bestScore = parseInt(localStorage.getItem('tide_crab_best') || '0', 10) || 0;
+} catch (_) {
+  bestScore = 0;
+}
+
+function saveBestScore() {
+  if (score > bestScore) {
+    bestScore = score;
+    try { localStorage.setItem('tide_crab_best', String(bestScore)); } catch (_) {}
+  }
+}
+
+// ============================================================================
+//  BEACH GENERATION & TIDE HELPERS
+// ============================================================================
+function buildBeach() {
+  // Hand-crafted scenic dune slope (height 4 at top-center burrow, 0 at shoreline)
+  heights = [
+    [3, 3, 4, 4, 4, 4, 4, 3, 3], // y = 0 (back dune)
+    [2, 3, 3, 3, 3, 3, 3, 2, 2], // y = 1
+    [2, 2, 2, 3, 2, 3, 2, 2, 1], // y = 2
+    [1, 1, 2, 2, 2, 2, 2, 1, 1], // y = 3
+    [1, 1, 1, 1, 1, 1, 1, 1, 1], // y = 4
+    [0, 0, 1, 1, 0, 1, 0, 0, 0], // y = 5
+    [0, 0, 0, 0, 0, 0, 0, 0, 0]  // y = 6 (shoreline)
+  ];
+}
+
+function getTideAt(t) {
+  if (t < 0) return CONFIG.TIDE_CYCLE[0];
+  return CONFIG.TIDE_CYCLE[t % CONFIG.TIDE_CYCLE.length];
+}
+
+function isTileWet(x, y, tideLevel) {
+  return heights[y][x] < tideLevel;
+}
+
+function getValidMoves() {
+  if (gameOver || moveAnim) return [];
+  const moves = [];
+  const curH = heights[crab.y][crab.x];
+
+  // Sideways: up to 2 tiles left or right
+  for (const dir of [-1, 1]) {
+    const x1 = crab.x + dir;
+    if (x1 >= 0 && x1 < CONFIG.GRID_W) {
+      const h1 = heights[crab.y][x1];
+      if (h1 - curH <= 1) {
+        moves.push({ x: x1, y: crab.y });
+        // Can continue to 2nd sideways tile if step climb <= 1
+        const x2 = crab.x + dir * 2;
+        if (x2 >= 0 && x2 < CONFIG.GRID_W) {
+          const h2 = heights[crab.y][x2];
+          if (h2 - h1 <= 1 && h2 - curH <= 1) {
+            moves.push({ x: x2, y: crab.y });
+          }
+        }
+      }
+    }
+  }
+
+  // Forward / backward: 1 tile only
+  for (const dir of [-1, 1]) {
+    const y1 = crab.y + dir;
+    if (y1 >= 0 && y1 < CONFIG.GRID_H) {
+      if (heights[y1][crab.x] - curH <= 1) {
+        moves.push({ x: crab.x, y: y1 });
+      }
+    }
+  }
+
+  return moves;
+}
+
+function rollShellType(x, y) {
+  const h = heights[y][x];
+  const w = CONFIG.SPAWN_WEIGHTS;
+  const pearlW = h <= 1 ? w.pearl : 0;
+  const total = w.plain + w.spiral + pearlW;
+  let r = Math.random() * total;
+  if (r < w.plain) return 'plain';
+  r -= w.plain;
+  if (r < w.spiral) return 'spiral';
+  return 'pearl';
+}
+
+function findShellAt(x, y) {
+  return shells.findIndex(s => s.x === x && s.y === y);
+}
+
+function hasSparkleAt(x, y) {
+  return sparkles.some(s => s.x === x && s.y === y);
+}
+
+function addPopup(x, y, text, color) {
+  popups.push({ x, y, text, color: color || '#fff5e6', life: 0, maxLife: 1.1 });
+}
+
+function scheduleSparklesForNextTurn() {
+  const curTide = getTideAt(turn);
+  const nextTide = getTideAt(turn + 1);
+  // Shells wash up when the tide falls
+  if (nextTide < curTide) {
+    const candidates = [];
+    for (let y = 1; y < CONFIG.GRID_H; y++) {
+      for (let x = 0; x < CONFIG.GRID_W; x++) {
+        if (x === BURROW.x && y === BURROW.y) continue;
+        if (x === crab.x && y === crab.y) continue;
+        if (findShellAt(x, y) !== -1 || hasSparkleAt(x, y)) continue;
+        // Tiles that were wet or right at the receding waterline
+        if (heights[y][x] < curTide && heights[y][x] >= nextTide - 1) {
+          candidates.push({ x, y });
+        }
+      }
+    }
+    // Pick 2–3 random spots
+    const count = Math.min(candidates.length, 2 + (Math.random() < 0.45 ? 1 : 0));
+    for (let i = 0; i < count; i++) {
+      const idx = Math.floor(Math.random() * candidates.length);
+      const spot = candidates.splice(idx, 1)[0];
+      sparkles.push({ x: spot.x, y: spot.y, type: rollShellType(spot.x, spot.y) });
+    }
+  }
+}
+
+function resetGame() {
+  stage = 1;
+  score = 0;
+  soakings = 0;
+  bankedPile = [];
+  gameOver = false;
+  gameOverReason = '';
+  startStage(1);
+}
+
+function startStage(num) {
+  stage = num;
+  buildBeach();
+  shells = [];
+  sparkles = [];
+  floatingMarkers = [];
+  popups = [];
+  carried = [];
+  moveAnim = null;
+  turn = 0;
+  digAvailable = true;
+  dugInThisTurn = false;
+  visualTide = getTideAt(0);
+  stageClearBanner = 1.4;
+
+  // Each stage starts the crab lower down and gives a tight move budget to reach the burrow
+  const startPositions = [
+    { x: 4, y: 5, moves: 9 },
+    { x: 1, y: 5, moves: 9 },
+    { x: 7, y: 6, moves: 10 },
+    { x: 0, y: 6, moves: 10 },
+    { x: 8, y: 6, moves: 11 }
+  ];
+  const cfg = startPositions[(stage - 1) % startPositions.length];
+  crab = { x: cfg.x, y: cfg.y };
+  visualCrab = { x: cfg.x, y: cfg.y };
+  movesLeft = cfg.moves;
+
+  // Place bonus shells between the crab and the burrow
+  const pool = [];
+  for (let y = 1; y < CONFIG.GRID_H; y++) {
+    for (let x = 0; x < CONFIG.GRID_W; x++) {
+      if ((x === BURROW.x && y === BURROW.y) || (x === crab.x && y === crab.y)) continue;
+      pool.push({ x, y });
+    }
+  }
+  const shellCount = 4 + Math.min(stage, 3);
+  for (let i = 0; i < shellCount && pool.length > 0; i++) {
+    const idx = Math.floor(Math.random() * pool.length);
+    const spot = pool.splice(idx, 1)[0];
+    shells.push({ x: spot.x, y: spot.y, type: rollShellType(spot.x, spot.y), bob: Math.random() * Math.PI * 2 });
+  }
+}
+
+// ============================================================================
+//  TURN RESOLUTION
+// ============================================================================
+function startMove(tx, ty) {
+  if (gameOver || moveAnim) return;
+  const valid = getValidMoves();
+  if (!valid.some(m => m.x === tx && m.y === ty)) return;
+
+  hasMovedOnce = true;
+  dugInThisTurn = false;
+  playBlip('step');
+
+  moveAnim = {
+    fromX: crab.x,
+    fromY: crab.y,
+    toX: tx,
+    toY: ty,
+    t: 0,
+    dur: 0.22,
+    hop: Math.abs(tx - crab.x) === 2 ? 18 : 10,
+    onDone: () => finishTurn(tx, ty, false)
+  };
+}
+
+function useDig() {
+  if (gameOver || moveAnim || !digAvailable) return;
+  hasMovedOnce = true;
+  digAvailable = false;
+  dugInThisTurn = true;
+  playBlip('dig');
+  addPopup(crab.x, crab.y, 'DIG!', '#ffd166');
+  finishTurn(crab.x, crab.y, true);
+}
+
+function finishTurn(tx, ty, dugIn) {
+  crab.x = tx;
+  crab.y = ty;
+  visualCrab.x = tx;
+  visualCrab.y = ty;
+
+  // 1. Pick up shell if standing on one and we have room
+  const sIdx = findShellAt(crab.x, crab.y);
+  if (sIdx !== -1 && carried.length < CONFIG.CARRY_LIMIT) {
+    const picked = shells.splice(sIdx, 1)[0];
+    carried.push(picked.type);
+    playBlip('pick');
+    addPopup(crab.x, crab.y, `+${CONFIG.POINTS[picked.type]}`, '#fff4cf');
+  }
+
+  // 2. Bank shells & level up if at the burrow
+  if (crab.x === BURROW.x && crab.y === BURROW.y) {
+    let gained = movesLeft * 15; // bonus for leftover moves
+    if (carried.length > 0) {
+      for (const type of carried) {
+        gained += CONFIG.POINTS[type];
+        bankedPile.push(type);
+      }
+      if (carried.length === CONFIG.CARRY_LIMIT) {
+        gained += CONFIG.POINTS.fullLoadBonus;
+      }
+      carried = [];
+    }
+    score += gained;
+    saveBestScore();
+    playBlip('bank');
+    addPopup(crab.x, crab.y, `STAGE ${stage} +${gained}`, '#ffe066');
+
+    if (stage >= MAX_STAGES) {
+      gameOver = true;
+      gameOverReason = 'win';
+      saveBestScore();
+      return;
+    }
+    startStage(stage + 1);
+    return;
+  }
+
+  // 3. Advance the turn, decrement move budget & tide
+  turn += 1;
+  movesLeft -= 1;
+  const tideLevel = getTideAt(turn);
+
+  if (movesLeft <= 0) {
+    gameOver = true;
+    gameOverReason = 'moves';
+    saveBestScore();
+    return;
+  }
+
+  // 4. Spawn shells from last turn's sparkles
+  if (sparkles.length > 0) {
+    for (const sp of sparkles) {
+      if (findShellAt(sp.x, sp.y) === -1 && !(sp.x === BURROW.x && sp.y === BURROW.y)) {
+        shells.push({ x: sp.x, y: sp.y, type: sp.type, bob: Math.random() * Math.PI * 2 });
+      }
+    }
+    sparkles = [];
+  }
+
+  // 5. Check if crab ends turn underwater
+  if (!dugIn && isTileWet(crab.x, crab.y, tideLevel)) {
+    soakings += 1;
+    playBlip('soak');
+    addPopup(crab.x, crab.y, 'SOAKED!', '#ff7b7b');
+
+    // Drop every carried shell — float each to a nearby tile and mark it
+    if (carried.length > 0) {
+      const dropPool = [];
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const fx = crab.x + dx;
+          const fy = crab.y + dy;
+          if (fx >= 0 && fx < CONFIG.GRID_W && fy >= 0 && fy < CONFIG.GRID_H) {
+            if (!(fx === BURROW.x && fy === BURROW.y) && findShellAt(fx, fy) === -1) {
+              dropPool.push({ x: fx, y: fy });
+            }
+          }
+        }
+      }
+      for (const type of carried) {
+        if (dropPool.length > 0) {
+          const idx = Math.floor(Math.random() * dropPool.length);
+          const spot = dropPool.splice(idx, 1)[0];
+          shells.push({ x: spot.x, y: spot.y, type, bob: Math.random() * Math.PI * 2 });
+          floatingMarkers.push({ x: spot.x, y: spot.y, ttl: 2.2 });
+        }
+      }
+      carried = [];
+    }
+
+    // Sweep crab 1 tile toward the dune (y - 1)
+    const sweepY = Math.max(0, crab.y - 1);
+    if (sweepY !== crab.y) {
+      crab.y = sweepY;
+      moveAnim = {
+        fromX: visualCrab.x,
+        fromY: visualCrab.y,
+        toX: crab.x,
+        toY: crab.y,
+        t: 0,
+        dur: 0.28,
+        hop: 14,
+        onDone: () => {
+          visualCrab.x = crab.x;
+          visualCrab.y = crab.y;
+        }
+      };
+    }
+
+    if (soakings >= CONFIG.MAX_SOAKINGS) {
+      gameOver = true;
+      gameOverReason = 'soaked';
+      saveBestScore();
+      return;
+    }
+  }
+
+  // 6. Check end of day
+  if (turn >= TOTAL_TURNS) {
+    gameOver = true;
+    gameOverReason = 'day';
+    saveBestScore();
+    return;
+  }
+
+  // 7. Schedule sparkles for next receding tide
+  scheduleSparklesForNextTurn();
+}
+
+// ============================================================================
+//  ISOMETRIC PROJECTION & RESIZING
+// ============================================================================
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  viewW = window.innerWidth;
+  viewH = window.innerHeight;
+  canvas.width = Math.floor(viewW * dpr);
+  canvas.height = Math.floor(viewH * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  // Fit 9x7 isometric grid comfortably with room for sun arc & tide gauge
+  const availW = viewW - (viewW < 640 ? 90 : 150);
+  const availH = viewH - 180;
+  const maxTwByW = availW / ((CONFIG.GRID_W + CONFIG.GRID_H) * 0.52);
+  const maxTwByH = availH / ((CONFIG.GRID_W + CONFIG.GRID_H) * 0.27 + 1.5);
+  tileW = Math.floor(Math.max(36, Math.min(82, maxTwByW, maxTwByH)));
+  tileH = Math.floor(tileW * 0.5);
+  elevH = Math.max(8, Math.floor(tileW * 0.22));
+
+  const gridPixelH = (CONFIG.GRID_W + CONFIG.GRID_H) * (tileH * 0.5);
+  originX = viewW * 0.5 - (CONFIG.GRID_W - CONFIG.GRID_H) * (tileW * 0.25) - (viewW < 640 ? 18 : 26);
+  originY = viewH * 0.5 - gridPixelH * 0.5 + 48;
+}
+
+function isoToScreen(gx, gy, h = 0) {
+  const sx = originX + (gx - gy) * (tileW * 0.5);
+  const sy = originY + (gx + gy) * (tileH * 0.5) - h * elevH;
+  return { x: sx, y: sy };
+}
+
+function pickTileAt(px, py) {
+  // Check front-to-back so taller/front tiles win
+  for (let y = CONFIG.GRID_H - 1; y >= 0; y--) {
+    for (let x = CONFIG.GRID_W - 1; x >= 0; x--) {
+      const h = heights[y][x];
+      const p = isoToScreen(x, y, h);
+      const dx = Math.abs(px - p.x) / (tileW * 0.5);
+      const dy = Math.abs(py - p.y) / (tileH * 0.5);
+      if (dx + dy <= 1.02) {
+        return { x, y };
+      }
+    }
+  }
+  return null;
+}
+
+function inRect(px, py, r) {
+  return px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
+}
+
+// ============================================================================
+//  DRAWING HELPERS (CRISP PIXEL-ART FEEL)
+// ============================================================================
+function drawIsoDiamond(cx, cy, w, h, fill, stroke, lineWidth = 1) {
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - h * 0.5);
+  ctx.lineTo(cx + w * 0.5, cy);
+  ctx.lineTo(cx, cy + h * 0.5);
+  ctx.lineTo(cx - w * 0.5, cy);
+  ctx.closePath();
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lineWidth; ctx.stroke(); }
+}
+
+function drawTileBlock(x, y, h, tideLevel) {
+  const p = isoToScreen(x, y, h);
+  const baseDepth = (h + 1) * elevH + 6;
+
+  // Left face
+  ctx.beginPath();
+  ctx.moveTo(p.x - tileW * 0.5, p.y);
+  ctx.lineTo(p.x, p.y + tileH * 0.5);
+  ctx.lineTo(p.x, p.y + tileH * 0.5 + baseDepth);
+  ctx.lineTo(p.x - tileW * 0.5, p.y + baseDepth);
+  ctx.closePath();
+  ctx.fillStyle = CONFIG.COLORS.sandLeft[h];
+  ctx.fill();
+
+  // Right face
+  ctx.beginPath();
+  ctx.moveTo(p.x + tileW * 0.5, p.y);
+  ctx.lineTo(p.x, p.y + tileH * 0.5);
+  ctx.lineTo(p.x, p.y + tileH * 0.5 + baseDepth);
+  ctx.lineTo(p.x + tileW * 0.5, p.y + baseDepth);
+  ctx.closePath();
+  ctx.fillStyle = CONFIG.COLORS.sandRight[h];
+  ctx.fill();
+
+  // Top face
+  drawIsoDiamond(p.x, p.y, tileW, tileH, CONFIG.COLORS.sandTop[h], 'rgba(130,90,50,0.22)', 1);
+
+  // Subtle pixel grain dots on sand
+  ctx.fillStyle = 'rgba(255,250,235,0.28)';
+  const seed = (x * 17 + y * 31) % 7;
+  ctx.fillRect(Math.round(p.x - 6 + seed * 2), Math.round(p.y - 2), 2, 2);
+  ctx.fillStyle = 'rgba(140,100,60,0.16)';
+  ctx.fillRect(Math.round(p.x + 8 - seed * 2), Math.round(p.y + 3), 2, 2);
+
+  // Water overlay if tile is below the animated tide line
+  if (h < visualTide) {
+    const waterH = visualTide - 0.12;
+    const wp = isoToScreen(x, y, waterH);
+    const wave = Math.sin(animClock * 2.8 + x * 0.9 + y * 0.6) * 2.2;
+    const wy = wp.y + wave;
+
+    // Water slab sides (translucent sea-glass)
+    const waterDepth = Math.max(4, (waterH - h) * elevH);
+    ctx.beginPath();
+    ctx.moveTo(wp.x - tileW * 0.5, wy);
+    ctx.lineTo(wp.x, wy + tileH * 0.5);
+    ctx.lineTo(wp.x, wy + tileH * 0.5 + waterDepth);
+    ctx.lineTo(wp.x - tileW * 0.5, wy + waterDepth);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(45, 115, 125, 0.72)';
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(wp.x + tileW * 0.5, wy);
+    ctx.lineTo(wp.x, wy + tileH * 0.5);
+    ctx.lineTo(wp.x, wy + tileH * 0.5 + waterDepth);
+    ctx.lineTo(wp.x + tileW * 0.5, wy + waterDepth);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(35, 95, 108, 0.78)';
+    ctx.fill();
+
+    // Water top
+    drawIsoDiamond(wp.x, wy, tileW, tileH, 'rgba(98, 179, 178, 0.78)', 'rgba(238, 250, 250, 0.45)', 1.2);
+
+    // Animated foam line on edges facing higher dry land
+    const foamAlpha = 0.55 + 0.35 * Math.sin(animClock * 4 + x + y);
+    ctx.strokeStyle = `rgba(240, 253, 253, ${foamAlpha.toFixed(2)})`;
+    ctx.lineWidth = 2.5;
+    if (y > 0 && heights[y - 1][x] >= tideLevel) {
+      ctx.beginPath();
+      ctx.moveTo(wp.x, wy - tileH * 0.5);
+      ctx.lineTo(wp.x + tileW * 0.5, wy);
+      ctx.stroke();
+    }
+    if (x > 0 && heights[y][x - 1] >= tideLevel) {
+      ctx.beginPath();
+      ctx.moveTo(wp.x, wy - tileH * 0.5);
+      ctx.lineTo(wp.x - tileW * 0.5, wy);
+      ctx.stroke();
+    }
+  }
+}
+
+function drawBurrow() {
+  const p = isoToScreen(BURROW.x, BURROW.y, heights[BURROW.y][BURROW.x]);
+  // Outer sand rim
+  ctx.fillStyle = CONFIG.COLORS.burrowRim;
+  ctx.beginPath();
+  ctx.ellipse(p.x, p.y, tileW * 0.28, tileH * 0.30, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Dark hole
+  ctx.fillStyle = CONFIG.COLORS.burrowDark;
+  ctx.beginPath();
+  ctx.ellipse(p.x, p.y + 2, tileW * 0.19, tileH * 0.19, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Growing pile of banked shells beside the burrow
+  const count = Math.min(bankedPile.length, 18);
+  for (let i = 0; i < count; i++) {
+    const t = bankedPile[i];
+    const row = Math.floor(i / 5);
+    const col = i % 5;
+    const sx = p.x - tileW * 0.32 + col * 5 + (row % 2) * 2;
+    const sy = p.y - 6 - row * 4;
+    ctx.fillStyle = t === 'pearl' ? '#fffbe0' : t === 'spiral' ? '#f4b0c7' : '#fff0d6';
+    ctx.fillRect(Math.round(sx), Math.round(sy), 4, 3);
+  }
+}
+
+function drawShell(x, y, type, bobPhase) {
+  const h = heights[y][x];
+  const p = isoToScreen(x, y, h);
+  const bob = Math.sin(animClock * 3 + bobPhase) * 1.5;
+  const cx = Math.round(p.x);
+  const cy = Math.round(p.y - 4 + bob);
+
+  // Soft shadow
+  ctx.fillStyle = 'rgba(70,40,20,0.28)';
+  ctx.beginPath();
+  ctx.ellipse(cx, Math.round(p.y + 2), 7, 3.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (type === 'plain') {
+    ctx.fillStyle = '#fff0d6';
+    ctx.fillRect(cx - 5, cy - 3, 10, 6);
+    ctx.fillRect(cx - 3, cy - 5, 6, 2);
+    ctx.fillStyle = '#d4aa7d';
+    ctx.fillRect(cx - 4, cy + 1, 8, 2);
+  } else if (type === 'spiral') {
+    ctx.fillStyle = '#f7bfd2';
+    ctx.fillRect(cx - 5, cy - 4, 10, 8);
+    ctx.fillRect(cx - 3, cy - 6, 6, 2);
+    ctx.fillStyle = '#d96c8d';
+    ctx.fillRect(cx - 2, cy - 2, 4, 4);
+    ctx.fillStyle = '#fff3f7';
+    ctx.fillRect(cx - 1, cy - 1, 2, 2);
+  } else {
+    // Pearl
+    ctx.fillStyle = '#fffce6';
+    ctx.fillRect(cx - 4, cy - 5, 8, 8);
+    ctx.fillRect(cx - 2, cy - 6, 4, 10);
+    ctx.fillRect(cx - 5, cy - 3, 10, 4);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(cx - 2, cy - 4, 2, 2);
+  }
+}
+
+function drawCrab() {
+  const gx = visualCrab.x;
+  const gy = visualCrab.y;
+  const h = heights[Math.round(gy)] && heights[Math.round(gy)][Math.round(gx)] !== undefined
+    ? heights[Math.round(gy)][Math.round(gx)]
+    : heights[crab.y][crab.x];
+  const p = isoToScreen(gx, gy, h);
+  const hopY = moveAnim ? Math.sin(moveAnim.t * Math.PI) * moveAnim.hop : 0;
+  const cx = Math.round(p.x);
+  const cy = Math.round(p.y - 6 - hopY);
+
+  // Clicking claw idle animation
+  const click = Math.sin(clawTimer * 5.2) > 0.72 ? 2 : 0;
+  const sunk = dugInThisTurn ? 5 : 0;
+
+  // Shadow
+  ctx.fillStyle = 'rgba(70,35,20,0.32)';
+  ctx.beginPath();
+  ctx.ellipse(cx, Math.round(p.y + 3), dugInThisTurn ? 13 : 11, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const s = Math.max(2, Math.round(tileW / 24)); // pixel scale
+
+  if (!dugInThisTurn) {
+    // Legs
+    ctx.fillStyle = CONFIG.COLORS.crabDark;
+    ctx.fillRect(cx - 5 * s, cy + s, 2 * s, s);
+    ctx.fillRect(cx + 3 * s, cy + s, 2 * s, s);
+    ctx.fillRect(cx - 4 * s, cy + 2 * s, s, s);
+    ctx.fillRect(cx + 3 * s, cy + 2 * s, s, s);
+  }
+
+  // Body
+  ctx.fillStyle = CONFIG.COLORS.crab;
+  ctx.fillRect(cx - 3 * s, cy - 2 * s + sunk, 6 * s, 3 * s);
+  ctx.fillRect(cx - 2 * s, cy - 3 * s + sunk, 4 * s, s);
+  // Highlight
+  ctx.fillStyle = CONFIG.COLORS.crabLight;
+  ctx.fillRect(cx - 2 * s, cy - 2 * s + sunk, 2 * s, s);
+
+  // Claws (clicking!)
+  ctx.fillStyle = CONFIG.COLORS.crab;
+  ctx.fillRect(cx - 5 * s, cy - (2 + click * 0.4) * s + sunk, 2 * s, 2 * s);
+  ctx.fillRect(cx + 3 * s, cy - (2 + click * 0.4) * s + sunk, 2 * s, 2 * s);
+
+  // Eyes
+  ctx.fillStyle = '#221512';
+  ctx.fillRect(cx - 2 * s, cy - 3 * s + sunk, s, s);
+  ctx.fillRect(cx + s, cy - 3 * s + sunk, s, s);
+
+  // Carried shells stacked on the crab's back
+  for (let i = 0; i < carried.length; i++) {
+    const t = carried[i];
+    ctx.fillStyle = t === 'pearl' ? '#fffce6' : t === 'spiral' ? '#f7bfd2' : '#fff0d6';
+    ctx.fillRect(cx - 2 + (i - 1) * 5, cy - 3 * s - 5 + sunk, 4, 4);
+  }
+
+  // Sand mound ring if dug in
+  if (dugInThisTurn) {
+    ctx.strokeStyle = '#e5c595';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 4, 13, 5, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+}
+
+function drawSkyAndSunArc() {
+  const grad = ctx.createLinearGradient(0, 0, 0, viewH);
+  grad.addColorStop(0, CONFIG.COLORS.skyTop);
+  grad.addColorStop(0.5, CONFIG.COLORS.skyMid);
+  grad.addColorStop(1, CONFIG.COLORS.skyBot);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, viewW, viewH);
+
+  // Sun arc across the top of the screen (day progress)
+  const arcCx = viewW * 0.5;
+  const arcCy = 86;
+  const arcR = Math.min(viewW * 0.34, 210);
+  const progress = Math.min(1, turn / TOTAL_TURNS);
+
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255, 245, 220, 0.45)';
+  ctx.setLineDash([5, 6]);
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(arcCx, arcCy, arcR, Math.PI, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  const angle = Math.PI + progress * Math.PI;
+  const sunX = arcCx + Math.cos(angle) * arcR;
+  const sunY = arcCy + Math.sin(angle) * arcR;
+
+  ctx.fillStyle = CONFIG.COLORS.sunGlow;
+  ctx.beginPath();
+  ctx.arc(sunX, sunY, 22, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = CONFIG.COLORS.sun;
+  ctx.beginPath();
+  ctx.arc(sunX, sunY, 10, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawTideGauge() {
+  const w = viewW < 640 ? 44 : 58;
+  const h = Math.min(260, viewH - 180);
+  const x = viewW - w - 14;
+  const y = Math.round(viewH * 0.5 - h * 0.5);
+  gaugeRect = { x, y, w, h };
+
+  ctx.fillStyle = gaugeHover ? 'rgba(60, 38, 30, 0.88)' : CONFIG.COLORS.uiBg;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 10);
+  ctx.fill();
+
+  ctx.fillStyle = CONFIG.COLORS.uiText;
+  ctx.font = 'bold 10px ui-monospace, monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('TIDE', x + w * 0.5, y + 16);
+
+  // Next 6 turns forecast
+  const rows = 6;
+  const rowH = (h - 32) / rows;
+  for (let i = 0; i < rows; i++) {
+    const t = turn + i;
+    const lvl = getTideAt(t);
+    const ry = y + 24 + i * rowH;
+    const barW = (w - 14) * (lvl / 3);
+
+    // Background slot
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    ctx.fillRect(x + 7, ry + 6, w - 14, rowH - 14);
+
+    // Water bar
+    if (lvl > 0) {
+      ctx.fillStyle = i === 0 ? '#8ef0ed' : '#56b5b4';
+      ctx.fillRect(x + 7, ry + 6, barW, rowH - 14);
+    }
+
+    ctx.fillStyle = i === 0 ? CONFIG.COLORS.uiAccent : '#f5e6d3';
+    ctx.font = i === 0 ? 'bold 11px ui-monospace, monospace' : '10px ui-monospace, monospace';
+    ctx.fillText(i === 0 ? `NOW ${lvl}` : `+${i}  ${lvl}`, x + w * 0.5, ry + rowH - 2);
+  }
+}
+
+function drawHUD() {
+  // Compact top-left stage/moves/score pill
+  ctx.fillStyle = CONFIG.COLORS.uiBg;
+  ctx.beginPath();
+  ctx.roundRect(14, 14, 184, 78, 10);
+  ctx.fill();
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = CONFIG.COLORS.uiAccent;
+  ctx.font = 'bold 16px ui-monospace, monospace';
+  ctx.fillText(`STG ${stage}/${MAX_STAGES}`, 26, 36);
+
+  ctx.fillStyle = movesLeft <= 2 ? '#ff7b7b' : '#9ef0ed';
+  ctx.font = 'bold 14px ui-monospace, monospace';
+  ctx.fillText(`MOVES ${movesLeft}`, 110, 36);
+
+  ctx.fillStyle = '#fff5e6';
+  ctx.font = 'bold 13px ui-monospace, monospace';
+  ctx.fillText(`${score}`, 26, 58);
+  ctx.fillStyle = 'rgba(255,245,230,0.7)';
+  ctx.font = '11px ui-monospace, monospace';
+  ctx.fillText(`BEST ${bestScore}`, 84, 58);
+
+  // Soaking hearts / drops
+  let drops = '';
+  for (let i = 0; i < CONFIG.MAX_SOAKINGS; i++) {
+    drops += i < (CONFIG.MAX_SOAKINGS - soakings) ? '● ' : '○ ';
+  }
+  ctx.fillStyle = '#9ef0ed';
+  ctx.font = '12px ui-monospace, monospace';
+  ctx.fillText(`DRY ${drops.trim()}`, 26, 79);
+
+  // Brief stage banner on level start
+  if (stageClearBanner > 0) {
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, stageClearBanner);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#4a2c1d';
+    ctx.font = 'bold 18px ui-monospace, monospace';
+    ctx.fillText(`STAGE ${stage} — REACH THE BURROW!`, viewW * 0.5, 118);
+    ctx.restore();
+  }
+
+  // Mute toggle top-right
+  muteBtnRect = { x: viewW - 52, y: 14, w: 38, h: 34 };
+  ctx.fillStyle = CONFIG.COLORS.uiBg;
+  ctx.beginPath();
+  ctx.roundRect(muteBtnRect.x, muteBtnRect.y, muteBtnRect.w, muteBtnRect.h, 8);
+  ctx.fill();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = CONFIG.COLORS.uiText;
+  ctx.font = '14px ui-monospace, monospace';
+  ctx.fillText(muted ? '🔇' : '🔊', muteBtnRect.x + 19, muteBtnRect.y + 22);
+
+  // Bottom Dig button (1 per day)
+  const bw = 112, bh = 38;
+  digBtnRect = { x: Math.round(viewW * 0.5 - bw * 0.5), y: viewH - bh - 16, w: bw, h: bh };
+  ctx.fillStyle = digAvailable && !gameOver ? '#d96c45' : 'rgba(60,38,30,0.45)';
+  ctx.beginPath();
+  ctx.roundRect(digBtnRect.x, digBtnRect.y, digBtnRect.w, digBtnRect.h, 10);
+  ctx.fill();
+  ctx.fillStyle = digAvailable ? '#fff5e6' : 'rgba(255,245,230,0.45)';
+  ctx.font = 'bold 13px ui-monospace, monospace';
+  ctx.fillText(digAvailable ? 'DIG [D] ×1' : 'DIG USED', digBtnRect.x + bw * 0.5, digBtnRect.y + 24);
+
+  // First-run single hint line (fades after first move)
+  if (hintAlpha > 0.02) {
+    ctx.save();
+    ctx.globalAlpha = hintAlpha;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#4a2c1d';
+    ctx.font = 'bold 12px ui-monospace, monospace';
+    ctx.fillText('Tap a lit tile to move · Hold TIDE to preview water', viewW * 0.5, viewH - 66);
+    ctx.restore();
+  }
+
+  // Game Over overlay
+  if (gameOver) {
+    ctx.fillStyle = 'rgba(38, 22, 18, 0.72)';
+    ctx.fillRect(0, 0, viewW, viewH);
+
+    const cw = 270, ch = 175;
+    const cx = Math.round(viewW * 0.5 - cw * 0.5);
+    const cy = Math.round(viewH * 0.5 - ch * 0.5);
+    ctx.fillStyle = '#fce5c5';
+    ctx.beginPath();
+    ctx.roundRect(cx, cy, cw, ch, 14);
+    ctx.fill();
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#4a2c1d';
+    ctx.font = 'bold 20px ui-monospace, monospace';
+    const endTitle = gameOverReason === 'win' ? 'ALL CLEAR!' : gameOverReason === 'moves' ? 'OUT OF MOVES!' : 'SWEPT OUT!';
+    ctx.fillText(endTitle, viewW * 0.5, cy + 40);
+
+    ctx.font = 'bold 30px ui-monospace, monospace';
+    ctx.fillStyle = '#c44536';
+    ctx.fillText(`${score}`, viewW * 0.5, cy + 82);
+
+    ctx.font = '12px ui-monospace, monospace';
+    ctx.fillStyle = '#6e4b3a';
+    ctx.fillText(`BEST ${bestScore}`, viewW * 0.5, cy + 106);
+
+    restartBtnRect = { x: Math.round(viewW * 0.5 - 70), y: cy + 122, w: 140, h: 36 };
+    ctx.fillStyle = '#e04c3c';
+    ctx.beginPath();
+    ctx.roundRect(restartBtnRect.x, restartBtnRect.y, restartBtnRect.w, restartBtnRect.h, 8);
+    ctx.fill();
+    ctx.fillStyle = '#fff5e6';
+    ctx.font = 'bold 13px ui-monospace, monospace';
+    ctx.fillText('PLAY AGAIN [R]', viewW * 0.5, restartBtnRect.y + 23);
+  }
+}
+
+function draw() {
+  drawSkyAndSunArc();
+
+  const curTide = getTideAt(turn);
+  const validMoves = getValidMoves();
+
+  // Draw isometric grid back-to-front
+  for (let y = 0; y < CONFIG.GRID_H; y++) {
+    for (let x = 0; x < CONFIG.GRID_W; x++) {
+      drawTileBlock(x, y, heights[y][x], curTide);
+
+      // Ghost overlay when hovering/holding the tide gauge (next 3 turns)
+      if (gaugeHover) {
+        const p = isoToScreen(x, y, heights[y][x]);
+        if (isTileWet(x, y, getTideAt(turn + 1))) {
+          drawIsoDiamond(p.x, p.y, tileW - 4, tileH - 2, 'rgba(70, 210, 210, 0.36)', '#e6ffff', 1.5);
+        } else if (isTileWet(x, y, getTideAt(turn + 2))) {
+          drawIsoDiamond(p.x, p.y, tileW - 6, tileH - 3, 'rgba(70, 175, 220, 0.24)', 'rgba(220,250,255,0.65)', 1);
+        } else if (isTileWet(x, y, getTideAt(turn + 3))) {
+          drawIsoDiamond(p.x, p.y, tileW - 8, tileH - 4, 'rgba(70, 140, 220, 0.16)', 'rgba(200,235,255,0.45)', 1);
+        }
+      }
+
+      // Valid move highlight
+      if (validMoves.some(m => m.x === x && m.y === y)) {
+        const p = isoToScreen(x, y, heights[y][x]);
+        const isHover = hoverTile && hoverTile.x === x && hoverTile.y === y;
+        drawIsoDiamond(
+          p.x, p.y, tileW - 4, tileH - 2,
+          isHover ? 'rgba(255, 225, 120, 0.42)' : 'rgba(255, 240, 185, 0.22)',
+          isHover ? '#fff4cf' : 'rgba(255, 240, 190, 0.72)',
+          isHover ? 2 : 1.3
+        );
+      }
+
+      // Wet sparkle markers (shell spawn spots 1 turn ahead)
+      if (hasSparkleAt(x, y)) {
+        const p = isoToScreen(x, y, heights[y][x]);
+        const pulse = 0.5 + 0.5 * Math.sin(animClock * 7 + x + y);
+        ctx.fillStyle = `rgba(255, 255, 240, ${0.4 + pulse * 0.6})`;
+        ctx.fillRect(Math.round(p.x - 1), Math.round(p.y - 6), 2, 10);
+        ctx.fillRect(Math.round(p.x - 5), Math.round(p.y - 2), 10, 2);
+      }
+
+      // Floating marker where a dropped shell landed
+      const fm = floatingMarkers.find(f => f.x === x && f.y === y);
+      if (fm) {
+        const p = isoToScreen(x, y, heights[y][x]);
+        ctx.strokeStyle = `rgba(255, 120, 120, ${Math.min(1, fm.ttl)})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, tileW * 0.26, tileH * 0.26, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+  }
+
+  drawBurrow();
+
+  // Draw shells
+  for (const s of shells) {
+    drawShell(s.x, s.y, s.type, s.bob);
+  }
+
+  drawCrab();
+
+  // Floating score popups
+  for (const pop of popups) {
+    const p = isoToScreen(pop.x, pop.y, heights[pop.y][pop.x]);
+    const alpha = Math.max(0, 1 - pop.life / pop.maxLife);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 13px ui-monospace, monospace';
+    ctx.fillStyle = '#3a2216';
+    ctx.fillText(pop.text, p.x + 1, p.y - 26 - pop.life * 26 + 1);
+    ctx.fillStyle = pop.color;
+    ctx.fillText(pop.text, p.x, p.y - 26 - pop.life * 26);
+    ctx.restore();
+  }
+
+  drawTideGauge();
+  drawHUD();
+}
+
+// ============================================================================
+//  MAIN LOOP
+// ============================================================================
+function loop(ts) {
+  if (!lastTime) lastTime = ts;
+  const dt = Math.min(0.05, (ts - lastTime) / 1000);
+  lastTime = ts;
+  animClock += dt;
+  clawTimer += dt;
+
+  // Smoothly animate tide level
+  const targetTide = getTideAt(turn);
+  visualTide += (targetTide - visualTide) * Math.min(1, dt * 4.5);
+
+  // Fade out first-run hint after first move
+  if (hasMovedOnce && hintAlpha > 0) {
+    hintAlpha = Math.max(0, hintAlpha - dt * 1.4);
+  }
+  if (stageClearBanner > 0) {
+    stageClearBanner = Math.max(0, stageClearBanner - dt);
+  }
+
+  // Update crab move animation
+  if (moveAnim) {
+    moveAnim.t += dt / moveAnim.dur;
+    if (moveAnim.t >= 1) {
+      const done = moveAnim.onDone;
+      moveAnim = null;
+      if (done) done();
+    } else {
+      const e = 1 - Math.pow(1 - moveAnim.t, 3);
+      visualCrab.x = moveAnim.fromX + (moveAnim.toX - moveAnim.fromX) * e;
+      visualCrab.y = moveAnim.fromY + (moveAnim.toY - moveAnim.fromY) * e;
+    }
+  }
+
+  // Update popups & floating markers
+  for (let i = popups.length - 1; i >= 0; i--) {
+    popups[i].life += dt;
+    if (popups[i].life >= popups[i].maxLife) popups.splice(i, 1);
+  }
+  for (let i = floatingMarkers.length - 1; i >= 0; i--) {
+    floatingMarkers[i].ttl -= dt;
+    if (floatingMarkers[i].ttl <= 0) floatingMarkers.splice(i, 1);
+  }
+
+  draw();
+  requestAnimationFrame(loop);
+}
+
+// ============================================================================
+//  INPUT HANDLING (MOUSE, TOUCH, KEYBOARD)
+// ============================================================================
+function getPointerPos(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+
+canvas.addEventListener('pointermove', (e) => {
+  const p = getPointerPos(e);
+  gaugeHover = inRect(p.x, p.y, gaugeRect);
+  hoverTile = gaugeHover ? null : pickTileAt(p.x, p.y);
+});
+
+canvas.addEventListener('pointerdown', (e) => {
+  const p = getPointerPos(e);
+  if (inRect(p.x, p.y, gaugeRect)) {
+    gaugeHover = true;
+    return;
+  }
+  if (inRect(p.x, p.y, muteBtnRect)) {
+    muted = !muted;
+    return;
+  }
+  if (gameOver) {
+    if (inRect(p.x, p.y, restartBtnRect)) resetGame();
+    return;
+  }
+  if (inRect(p.x, p.y, digBtnRect)) {
+    useDig();
+    return;
+  }
+  const tile = pickTileAt(p.x, p.y);
+  if (tile) startMove(tile.x, tile.y);
+});
+
+window.addEventListener('pointerup', () => {
+  gaugeHover = false;
+});
+
+window.addEventListener('keydown', (e) => {
+  const k = e.key.toLowerCase();
+  if (gameOver && k === 'r') { resetGame(); return; }
+  if (k === 'd') { useDig(); return; }
+  if (k === 'm') { muted = !muted; return; }
+  const step = e.shiftKey ? 2 : 1;
+  if (k === 'arrowleft' || k === 'a') startMove(crab.x - step, crab.y);
+  else if (k === 'arrowright') startMove(crab.x + step, crab.y);
+  else if (k === 'arrowup' || k === 'w') startMove(crab.x, crab.y - 1);
+  else if (k === 'arrowdown' || k === 's') startMove(crab.x, crab.y + 1);
+});
+
+window.addEventListener('resize', resize);
+
+// Start!
+window.onload = function () {
+  resize();
+  resetGame();
+  requestAnimationFrame(loop);
+};
+</script>
+</body>
+</html>

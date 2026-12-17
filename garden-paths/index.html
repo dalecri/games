@@ -1,0 +1,1344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Garden Paths</title>
+<style>
+  * {
+    box-sizing: border-box;
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #dce8d2;
+    font-family: "Courier New", Courier, monospace;
+    touch-action: none;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+</style>
+</head>
+<body>
+<canvas id="gameCanvas"></canvas>
+<script>
+// ============================================================
+// GARDEN PATHS - CONFIGURATION (Easy to tweak!)
+// ============================================================
+const CONFIG = {
+  gridSize: 7,                 // 7x7 isometric walled garden
+  weedInterval: 4,             // A new weed sprouts every N turns
+  weedWarningTurns: 2,         // Sprout marker appears N turns before weed grows
+  trowelsPerRun: 1,            // Number of weeds you can remove per game
+  pointsPerPathStep: 2,        // Bloom score = path length * this
+  comboMultiplierPerExtra: 2,  // x2 multiplier per extra bud bloomed at once
+  goldenBudBonus: 50,          // Extra points for rare golden buds
+  goldenBudChance: 0.14,       // Chance a bud spawns as a golden bud
+  queueLength: 3,              // Number of upcoming tiles visible
+
+  // Tile type weights (higher = appears more often)
+  tileWeights: {
+    straight: 30,
+    corner: 32,
+    tee: 20,
+    cross: 8,
+    stepping: 10
+  },
+
+  // Spring morning palette
+  colors: {
+    skyTop: "#e8f2dc",
+    skyBottom: "#d2e2c6",
+    grassLight: "#a7c98f",
+    grassDark: "#98bc81",
+    grassAccent: "#b5d69d",
+    wallTop: "#d98262",
+    wallLeft: "#c26b4e",
+    wallRight: "#a8563c",
+    wallTrim: "#e89c7f",
+    gravelBase: "#e6d8bd",
+    gravelDark: "#cfbe9d",
+    gravelLight: "#f4ead4",
+    stoneLight: "#e4e6e3",
+    stoneMid: "#c4c9c3",
+    stoneDark: "#959c94",
+    waterDeep: "#63b3c9",
+    waterLight: "#98dceb",
+    waterFoam: "#e8f9fc",
+    soil: "#7c5c43",
+    soilLight: "#997558",
+    weedDark: "#3e6634",
+    weedLight: "#5b8e49",
+    budStem: "#4d7c42",
+    flowerPink: "#f28db2",
+    flowerLavender: "#b497e7",
+    flowerButter: "#f5d76e",
+    flowerGold: "#ffbe2e",
+    flowerGoldGlow: "#fff1a8",
+    uiBg: "rgba(250, 246, 236, 0.9)",
+    uiBorder: "#8c6d53",
+    uiText: "#3d2f24",
+    uiMuted: "#7a6655",
+    highlightLegal: "rgba(255, 255, 255, 0.38)",
+    highlightHover: "rgba(255, 242, 168, 0.55)",
+    bloomPreview: "rgba(245, 215, 110, 0.85)"
+  }
+};
+
+// ============================================================
+// DIRECTIONS & TILE DEFINITIONS
+// ============================================================
+// 0 = North (up-right in iso), 1 = East (down-right), 2 = South (down-left), 3 = West (up-left)
+const DIRS = [
+  { dx: 0, dy: -1, opp: 2 }, // N
+  { dx: 1, dy: 0,  opp: 3 }, // E
+  { dx: 0, dy: 1,  opp: 0 }, // S
+  { dx: -1, dy: 0, opp: 1 }  // W
+];
+
+const TILE_BASE_EDGES = {
+  straight: [1, 0, 1, 0], // N-S
+  corner:   [1, 1, 0, 0], // N-E
+  tee:      [1, 1, 1, 0], // N-E-S
+  cross:    [1, 1, 1, 1], // N-E-S-W
+  stepping: [1, 1, 1, 1]  // Wild connector (visually stepping stones)
+};
+
+// Return rotated edge array for a tile type and rotation (0..3 clockwise)
+function getTileEdges(type, rot) {
+  const base = TILE_BASE_EDGES[type];
+  const out = [0, 0, 0, 0];
+  for (let i = 0; i < 4; i++) {
+    out[(i + rot) % 4] = base[i];
+  }
+  return out;
+}
+
+// ============================================================
+// SOUND (Tiny WebAudio blips, zero external files)
+// ============================================================
+let audioCtx = null;
+let muted = false;
+
+function initAudio() {
+  if (!audioCtx) {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (AudioContext) audioCtx = new AudioContext();
+  }
+  if (audioCtx && audioCtx.state === "suspended") {
+    audioCtx.resume().catch(() => {});
+  }
+}
+
+function playBlip(freq = 440, duration = 0.08, type = "square", gainVal = 0.06, slideTo = null) {
+  if (muted) return;
+  try {
+    initAudio();
+    if (!audioCtx) return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, now + duration);
+    gain.gain.setValueAtTime(gainVal, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + duration);
+  } catch (e) {}
+}
+
+// ============================================================
+// GAME STATE
+// ============================================================
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+
+const CENTER = Math.floor(CONFIG.gridSize / 2); // (3,3) for 7x7
+
+let grid = [];            // 2D array of cells
+let currentTile = null;   // { type, rot }
+let holdTile = null;      // { type, rot } or null
+let queue = [];           // array of { type, rot }
+let score = 0;
+let bestScore = parseInt(localStorage.getItem("garden_paths_best") || "0", 10) || 0;
+let turn = 0;
+let trowelsLeft = CONFIG.trowelsPerRun;
+let trowelMode = false;
+let gameOver = false;
+let hasPlacedOnce = false;
+let hintAlpha = 1.0;
+
+// Animations & Effects
+let animLocked = false;
+let activePlacement = null; // { x, y, t }
+let particles = [];         // soil puffs, petals, sparkles
+let floatingTexts = [];     // "+12", "x2!"
+let bloomRipples = [];      // { x, y, t, delay, color }
+let time = 0;
+
+// Interaction state
+let dragging = false;
+let dragPos = { x: 0, y: 0 };
+let pointerDownPos = { x: 0, y: 0 };
+let pointerStartOnCurrent = false;
+let hoverCell = null;       // { x, y }
+let previewBlooms = [];     // array of { x, y }
+let legalCells = [];        // array of { x, y }
+
+// Layout metrics (recomputed on resize)
+let layout = {
+  w: 0, h: 0, dpr: 1,
+  tileW: 64, tileH: 32,
+  originX: 0, originY: 0,
+  trayY: 0,
+  rects: {} // clickable UI rectangles
+};
+
+// ============================================================
+// INITIALIZATION & HELPERS
+// ============================================================
+function pickWeightedTileType() {
+  const entries = Object.entries(CONFIG.tileWeights);
+  let total = 0;
+  for (const [, w] of entries) total += w;
+  let r = Math.random() * total;
+  for (const [type, w] of entries) {
+    r -= w;
+    if (r <= 0) return type;
+  }
+  return "straight";
+}
+
+function createRandomTile() {
+  return {
+    type: pickWeightedTileType(),
+    rot: Math.floor(Math.random() * 4)
+  };
+}
+
+function createCell(x, y) {
+  return {
+    x, y,
+    kind: "empty", // "empty" | "fountain" | "path" | "bud" | "weed"
+    tileType: null,
+    rot: 0,
+    budColor: null,
+    isGolden: false,
+    bloomed: false,
+    bloomAnim: 0,   // 0..1 when blooming
+    weedWarning: 0, // turns remaining until weed sprouts (0 = none)
+    dropAnim: 1     // 0..1 bounce on placement
+  };
+}
+
+function initGame() {
+  grid = [];
+  for (let y = 0; y < CONFIG.gridSize; y++) {
+    const row = [];
+    for (let x = 0; x < CONFIG.gridSize; x++) {
+      row.push(createCell(x, y));
+    }
+    grid.push(row);
+  }
+
+  // Place central fountain
+  grid[CENTER][CENTER].kind = "fountain";
+
+  // Place flower buds around edges and a few inner beds
+  const edgeBudSpots = [
+    [1, 0], [3, 0], [5, 0],
+    [0, 1], [6, 1],
+    [0, 3], [6, 3],
+    [0, 5], [6, 5],
+    [1, 6], [3, 6], [5, 6]
+  ];
+  const innerBudSpots = [
+    [1, 2], [5, 2], [2, 5], [4, 1]
+  ];
+  const allBuds = [...edgeBudSpots, ...innerBudSpots];
+  const flowerPalette = [
+    CONFIG.colors.flowerPink,
+    CONFIG.colors.flowerLavender,
+    CONFIG.colors.flowerButter
+  ];
+
+  // Guarantee at least 1 golden bud
+  const guaranteedGoldIdx = Math.floor(Math.random() * allBuds.length);
+  allBuds.forEach(([bx, by], idx) => {
+    const c = grid[by][bx];
+    c.kind = "bud";
+    c.isGolden = (idx === guaranteedGoldIdx) || (Math.random() < CONFIG.goldenBudChance);
+    c.budColor = c.isGolden
+      ? CONFIG.colors.flowerGold
+      : flowerPalette[Math.floor(Math.random() * flowerPalette.length)];
+  });
+
+  // Reset queue, hold, score
+  currentTile = createRandomTile();
+  holdTile = null;
+  queue = [];
+  for (let i = 0; i < CONFIG.queueLength; i++) queue.push(createRandomTile());
+
+  score = 0;
+  turn = 0;
+  trowelsLeft = CONFIG.trowelsPerRun;
+  trowelMode = false;
+  gameOver = false;
+  animLocked = false;
+  activePlacement = null;
+  particles = [];
+  floatingTexts = [];
+  bloomRipples = [];
+  dragging = false;
+  hoverCell = null;
+  previewBlooms = [];
+
+  // Schedule first weed warning
+  scheduleWeedWarning();
+  recomputeLegalCells();
+}
+
+function inBounds(x, y) {
+  return x >= 0 && x < CONFIG.gridSize && y >= 0 && y < CONFIG.gridSize;
+}
+
+// Check if a cell has an open edge facing direction `d`
+function cellHasOpenEdge(cell, d) {
+  if (cell.kind === "fountain") return true;
+  if (cell.kind === "bud") return true;
+  if (cell.kind === "path") {
+    const edges = getTileEdges(cell.tileType, cell.rot);
+    return edges[d] === 1;
+  }
+  return false;
+}
+
+// Can `tile` ({type, rot}) be legally placed at (x, y)?
+function isLegalPlacement(x, y, tile) {
+  if (!tile || !inBounds(x, y)) return false;
+  const cell = grid[y][x];
+  if (cell.kind !== "empty") return false;
+
+  const edges = getTileEdges(tile.type, tile.rot);
+  let connectsToPath = false;
+  let touchesFountain = false;
+
+  for (let d = 0; d < 4; d++) {
+    if (!edges[d]) continue;
+    const nx = x + DIRS[d].dx;
+    const ny = y + DIRS[d].dy;
+    if (!inBounds(nx, ny)) continue;
+    const neighbor = grid[ny][nx];
+    if (neighbor.kind === "fountain") {
+      touchesFountain = true;
+      connectsToPath = true;
+    } else if (neighbor.kind === "path" && cellHasOpenEdge(neighbor, DIRS[d].opp)) {
+      connectsToPath = true;
+    }
+  }
+
+  // First placement must touch the fountain
+  const anyPathExists = grid.some(row => row.some(c => c.kind === "path"));
+  if (!anyPathExists) return touchesFountain;
+  return connectsToPath;
+}
+
+function getLegalCellsForTile(tile) {
+  const list = [];
+  if (!tile) return list;
+  for (let y = 0; y < CONFIG.gridSize; y++) {
+    for (let x = 0; x < CONFIG.gridSize; x++) {
+      if (isLegalPlacement(x, y, tile)) list.push({ x, y });
+    }
+  }
+  return list;
+}
+
+function recomputeLegalCells() {
+  legalCells = getLegalCellsForTile(currentTile);
+}
+
+// Check if a tile has ANY legal placement in ANY of its 4 rotations
+function tileHasAnyMove(tile) {
+  if (!tile) return false;
+  for (let r = 0; r < 4; r++) {
+    const test = { type: tile.type, rot: r };
+    if (getLegalCellsForTile(test).length > 0) return true;
+  }
+  return false;
+}
+
+function checkGameOver() {
+  if (tileHasAnyMove(currentTile)) return false;
+  if (holdTile && tileHasAnyMove(holdTile)) return false;
+  return true;
+}
+
+// BFS from the fountain to find all reachable unbloomed buds and their shortest path
+function findConnectedBuds(virtualPlacement = null) {
+  const visited = Array.from({ length: CONFIG.gridSize }, () => Array(CONFIG.gridSize).fill(false));
+  const parent = Array.from({ length: CONFIG.gridSize }, () => Array(CONFIG.gridSize).fill(null));
+  const q = [{ x: CENTER, y: CENTER, dist: 0 }];
+  visited[CENTER][CENTER] = true;
+
+  const buds = [];
+
+  function getCellAt(x, y) {
+    if (virtualPlacement && x === virtualPlacement.x && y === virtualPlacement.y) {
+      return {
+        x, y, kind: "path",
+        tileType: virtualPlacement.tile.type,
+        rot: virtualPlacement.tile.rot
+      };
+    }
+    return grid[y][x];
+  }
+
+  while (q.length > 0) {
+    const cur = q.shift();
+    const curCell = getCellAt(cur.x, cur.y);
+
+    for (let d = 0; d < 4; d++) {
+      if (!cellHasOpenEdge(curCell, d)) continue;
+      const nx = cur.x + DIRS[d].dx;
+      const ny = cur.y + DIRS[d].dy;
+      if (!inBounds(nx, ny) || visited[ny][nx]) continue;
+
+      const nextCell = getCellAt(nx, ny);
+      if (nextCell.kind === "path" && cellHasOpenEdge(nextCell, DIRS[d].opp)) {
+        visited[ny][nx] = true;
+        parent[ny][nx] = { x: cur.x, y: cur.y };
+        q.push({ x: nx, y: ny, dist: cur.dist + 1 });
+      } else if (nextCell.kind === "bud" && !nextCell.bloomed) {
+        visited[ny][nx] = true;
+        parent[ny][nx] = { x: cur.x, y: cur.y };
+        // Reconstruct path back to fountain
+        const path = [];
+        let p = { x: nx, y: ny };
+        while (p) {
+          path.push(p);
+          p = parent[p.y][p.x];
+        }
+        buds.push({ x: nx, y: ny, length: path.length - 1, path });
+      }
+    }
+  }
+  return buds;
+}
+
+// ============================================================
+// WEEDS
+// ============================================================
+function scheduleWeedWarning() {
+  const candidates = [];
+  for (let y = 0; y < CONFIG.gridSize; y++) {
+    for (let x = 0; x < CONFIG.gridSize; x++) {
+      const c = grid[y][x];
+      if (c.kind === "empty" && c.weedWarning === 0) {
+        // Avoid spawning right on the fountain's immediate cardinal edge on turn 0
+        if (turn === 0 && Math.abs(x - CENTER) + Math.abs(y - CENTER) === 1) continue;
+        candidates.push(c);
+      }
+    }
+  }
+  if (candidates.length === 0) return;
+  const pick = candidates[Math.floor(Math.random() * candidates.length)];
+  pick.weedWarning = CONFIG.weedWarningTurns;
+}
+
+function advanceWeeds() {
+  for (let y = 0; y < CONFIG.gridSize; y++) {
+    for (let x = 0; x < CONFIG.gridSize; x++) {
+      const c = grid[y][x];
+      if (c.weedWarning > 0) {
+        c.weedWarning--;
+        if (c.weedWarning === 0 && c.kind === "empty") {
+          c.kind = "weed";
+          spawnSoilPuff(x, y, 8, CONFIG.colors.weedLight);
+          playBlip(190, 0.14, "sawtooth", 0.04, 120);
+        }
+      }
+    }
+  }
+  if (turn > 0 && turn % CONFIG.weedInterval === 0) {
+    scheduleWeedWarning();
+  }
+}
+
+// ============================================================
+// ACTIONS
+// ============================================================
+function rotateCurrent(delta) {
+  if (animLocked || gameOver || !currentTile) return;
+  currentTile.rot = (currentTile.rot + delta + 4) % 4;
+  recomputeLegalCells();
+  playBlip(520, 0.05, "triangle", 0.05, 620);
+}
+
+function swapHold() {
+  if (animLocked || gameOver || !currentTile) return;
+  trowelMode = false;
+  if (!holdTile) {
+    holdTile = currentTile;
+    currentTile = queue.shift();
+    queue.push(createRandomTile());
+  } else {
+    const tmp = holdTile;
+    holdTile = currentTile;
+    currentTile = tmp;
+  }
+  recomputeLegalCells();
+  playBlip(360, 0.07, "square", 0.04, 480);
+}
+
+function toggleTrowel() {
+  if (animLocked || gameOver || trowelsLeft <= 0) return;
+  trowelMode = !trowelMode;
+  playBlip(trowelMode ? 680 : 320, 0.06, "triangle", 0.05);
+}
+
+function useTrowelAt(x, y) {
+  if (!inBounds(x, y) || trowelsLeft <= 0) return false;
+  const c = grid[y][x];
+  if (c.kind !== "weed") return false;
+  c.kind = "empty";
+  trowelsLeft--;
+  trowelMode = false;
+  spawnSoilPuff(x, y, 12, CONFIG.colors.soilLight);
+  spawnFloatingText(x, y, "CLEAR!", "#ffffff");
+  playBlip(440, 0.12, "triangle", 0.07, 740);
+  recomputeLegalCells();
+  return true;
+}
+
+function placeTileAt(x, y) {
+  if (animLocked || gameOver || !isLegalPlacement(x, y, currentTile)) return false;
+
+  const cell = grid[y][x];
+  cell.kind = "path";
+  cell.tileType = currentTile.type;
+  cell.rot = currentTile.rot;
+  cell.weedWarning = 0; // placing on a warning clears the sprout!
+  cell.dropAnim = 0;
+
+  hasPlacedOnce = true;
+  animLocked = true;
+  activePlacement = { x, y, t: 0 };
+  spawnSoilPuff(x, y, 10, CONFIG.colors.soilLight);
+  playBlip(220, 0.09, "square", 0.06, 150);
+
+  // Check for blooms
+  const bloomedBuds = findConnectedBuds();
+  if (bloomedBuds.length > 0) {
+    let basePoints = 0;
+    const multiplier = Math.pow(CONFIG.comboMultiplierPerExtra, bloomedBuds.length - 1);
+    let goldenBonus = 0;
+
+    bloomedBuds.forEach((b, idx) => {
+      const bc = grid[b.y][b.x];
+      bc.bloomed = true;
+      bc.bloomAnim = 0.01;
+      const pts = b.length * CONFIG.pointsPerPathStep;
+      basePoints += pts;
+      if (bc.isGolden) goldenBonus += CONFIG.goldenBudBonus;
+
+      // Ripple animation along the path back to fountain
+      b.path.forEach((p, stepIdx) => {
+        bloomRipples.push({
+          x: p.x,
+          y: p.y,
+          t: 0,
+          delay: stepIdx * 0.06,
+          color: bc.budColor
+        });
+      });
+
+      // Petal burst
+      spawnPetalBurst(b.x, b.y, bc.isGolden ? 18 : 12, bc.budColor);
+      playBlip(520 + idx * 140, 0.14, "triangle", 0.07, 880 + idx * 140);
+    });
+
+    const totalGain = basePoints * multiplier + goldenBonus;
+    score += totalGain;
+    if (score > bestScore) {
+      bestScore = score;
+      localStorage.setItem("garden_paths_best", String(bestScore));
+    }
+
+    const label = bloomedBuds.length > 1
+      ? `+${totalGain} (x${multiplier})`
+      : `+${totalGain}`;
+    spawnFloatingText(x, y, label, bloomedBuds.some(b => grid[b.y][b.x].isGolden) ? CONFIG.colors.flowerGold : "#fff8e1");
+  }
+
+  // Advance turn & queue
+  turn++;
+  advanceWeeds();
+  currentTile = queue.shift();
+  queue.push(createRandomTile());
+  recomputeLegalCells();
+
+  // Finish animation lock after short bounce
+  setTimeout(() => {
+    animLocked = false;
+    activePlacement = null;
+    if (checkGameOver()) {
+      gameOver = true;
+      playBlip(260, 0.25, "sawtooth", 0.06, 120);
+    }
+  }, 260);
+
+  return true;
+}
+
+// ============================================================
+// PARTICLES & FLOATING TEXT
+// ============================================================
+function spawnSoilPuff(gx, gy, count, color) {
+  const pt = isoToScreen(gx, gy);
+  for (let i = 0; i < count; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = 15 + Math.random() * 45;
+    particles.push({
+      x: pt.x + (Math.random() - 0.5) * 18,
+      y: pt.y + (Math.random() - 0.5) * 8,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed * 0.6 - 20,
+      life: 0.35 + Math.random() * 0.2,
+      maxLife: 0.55,
+      size: 3 + Math.random() * 3,
+      color
+    });
+  }
+}
+
+function spawnPetalBurst(gx, gy, count, color) {
+  const pt = isoToScreen(gx, gy);
+  for (let i = 0; i < count; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = 25 + Math.random() * 55;
+    particles.push({
+      x: pt.x,
+      y: pt.y - 10,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed * 0.7 - 35,
+      life: 0.55 + Math.random() * 0.35,
+      maxLife: 0.9,
+      size: 4 + Math.random() * 2,
+      color
+    });
+  }
+}
+
+function spawnFloatingText(gx, gy, text, color) {
+  const pt = isoToScreen(gx, gy);
+  floatingTexts.push({
+    x: pt.x,
+    y: pt.y - 24,
+    text,
+    color,
+    life: 1.1,
+    maxLife: 1.1
+  });
+}
+
+// ============================================================
+// ISOMETRIC PROJECTION & RESIZE
+// ============================================================
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  canvas.width = Math.floor(w * dpr);
+  canvas.height = Math.floor(h * dpr);
+  canvas.style.width = w + "px";
+  canvas.style.height = h + "px";
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  // Fit 7x7 isometric board + walls + bottom tray comfortably
+  const maxBoardW = Math.min(w * 0.92, 680);
+  const maxBoardH = h * 0.58;
+  const tileW = Math.floor(Math.min(maxBoardW / (CONFIG.gridSize + 1.2), maxBoardH / ((CONFIG.gridSize + 1.5) * 0.5)));
+  const tileH = Math.floor(tileW * 0.5);
+
+  layout.w = w;
+  layout.h = h;
+  layout.dpr = dpr;
+  layout.tileW = Math.max(36, tileW);
+  layout.tileH = Math.max(18, tileH);
+  layout.originX = w * 0.5;
+  layout.originY = Math.max(92, (h - 140 - CONFIG.gridSize * layout.tileH) * 0.5 + layout.tileH * 0.8);
+  layout.trayY = h - 110;
+}
+
+function isoToScreen(gx, gy) {
+  const sx = layout.originX + (gx - gy) * (layout.tileW * 0.5);
+  const sy = layout.originY + (gx + gy) * (layout.tileH * 0.5);
+  return { x: sx, y: sy };
+}
+
+function screenToIso(sx, sy) {
+  const dx = sx - layout.originX;
+  const dy = sy - layout.originY;
+  const gx = Math.floor((dx / (layout.tileW * 0.5) + dy / (layout.tileH * 0.5)) * 0.5);
+  const gy = Math.floor((dy / (layout.tileH * 0.5) - dx / (layout.tileW * 0.5)) * 0.5);
+  return { x: gx, y: gy };
+}
+
+// ============================================================
+// DRAWING HELPERS (Crisp Pixel Isometric Style)
+// ============================================================
+function drawDiamond(cx, cy, w, h, fill, stroke = null) {
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - h * 0.5);
+  ctx.lineTo(cx + w * 0.5, cy);
+  ctx.lineTo(cx, cy + h * 0.5);
+  ctx.lineTo(cx - w * 0.5, cy);
+  ctx.closePath();
+  if (fill) {
+    ctx.fillStyle = fill;
+    ctx.fill();
+  }
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+}
+
+function drawWallBlock(gx, gy, height) {
+  const { x, y } = isoToScreen(gx, gy);
+  const hw = layout.tileW * 0.5;
+  const hh = layout.tileH * 0.5;
+
+  // Left face
+  ctx.beginPath();
+  ctx.moveTo(x - hw, y - height);
+  ctx.lineTo(x, y + hh - height);
+  ctx.lineTo(x, y + hh);
+  ctx.lineTo(x - hw, y);
+  ctx.closePath();
+  ctx.fillStyle = CONFIG.colors.wallLeft;
+  ctx.fill();
+
+  // Right face
+  ctx.beginPath();
+  ctx.moveTo(x + hw, y - height);
+  ctx.lineTo(x, y + hh - height);
+  ctx.lineTo(x, y + hh);
+  ctx.lineTo(x + hw, y);
+  ctx.closePath();
+  ctx.fillStyle = CONFIG.colors.wallRight;
+  ctx.fill();
+
+  // Top face
+  drawDiamond(x, y - height, layout.tileW, layout.tileH, CONFIG.colors.wallTop, CONFIG.colors.wallTrim);
+}
+
+function drawPathTile(cx, cy, tileType, rot, scale = 1, alpha = 1) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  const w = layout.tileW * scale;
+  const h = layout.tileH * scale;
+  const hw = w * 0.5;
+  const hh = h * 0.5;
+
+  // Subtle gravel slab base
+  drawDiamond(cx, cy, w * 0.96, h * 0.96, CONFIG.colors.grassDark);
+
+  const edges = getTileEdges(tileType, rot);
+
+  if (tileType === "stepping") {
+    // Cluster of warm stepping stones
+    const stones = [
+      { ox: 0, oy: 0, rw: 0.34, rh: 0.34 },
+      { ox: -0.22, oy: -0.1, rw: 0.22, rh: 0.22 },
+      { ox: 0.22, oy: 0.1, rw: 0.22, rh: 0.22 },
+      { ox: 0.14, oy: -0.18, rw: 0.18, rh: 0.18 },
+      { ox: -0.14, oy: 0.18, rw: 0.18, rh: 0.18 }
+    ];
+    for (const s of stones) {
+      drawDiamond(cx + s.ox * w, cy + s.oy * h, w * s.rw, h * s.rh, CONFIG.colors.gravelBase, CONFIG.colors.gravelDark);
+      drawDiamond(cx + s.ox * w, cy + s.oy * h - 1, w * s.rw * 0.6, h * s.rh * 0.6, CONFIG.colors.gravelLight);
+    }
+    ctx.restore();
+    return;
+  }
+
+  // Edge midpoints for N, E, S, W
+  const edgePts = [
+    { x: cx + hw * 0.5, y: cy - hh * 0.5 }, // N
+    { x: cx + hw * 0.5, y: cy + hh * 0.5 }, // E
+    { x: cx - hw * 0.5, y: cy + hh * 0.5 }, // S
+    { x: cx - hw * 0.5, y: cy - hh * 0.5 }  // W
+  ];
+
+  // Draw gravel path strokes
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  // Border / shadow
+  ctx.strokeStyle = CONFIG.colors.gravelDark;
+  ctx.lineWidth = Math.max(8, w * 0.24);
+  ctx.beginPath();
+  for (let d = 0; d < 4; d++) {
+    if (edges[d]) {
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(edgePts[d].x, edgePts[d].y);
+    }
+  }
+  ctx.stroke();
+
+  // Inner warm gravel
+  ctx.strokeStyle = CONFIG.colors.gravelBase;
+  ctx.lineWidth = Math.max(5, w * 0.18);
+  ctx.beginPath();
+  for (let d = 0; d < 4; d++) {
+    if (edges[d]) {
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(edgePts[d].x, edgePts[d].y);
+    }
+  }
+  ctx.stroke();
+
+  // Center highlight pebble
+  drawDiamond(cx, cy, w * 0.2, h * 0.2, CONFIG.colors.gravelLight);
+  ctx.restore();
+}
+
+function drawFountain(cx, cy) {
+  const w = layout.tileW;
+  const h = layout.tileH;
+  // Stone basin
+  drawDiamond(cx, cy, w * 0.94, h * 0.94, CONFIG.colors.stoneDark);
+  drawDiamond(cx, cy - 3, w * 0.88, h * 0.88, CONFIG.colors.stoneLight);
+  // Water pool
+  drawDiamond(cx, cy - 3, w * 0.68, h * 0.68, CONFIG.colors.waterDeep);
+  // Animated water ripple
+  const rip = (Math.sin(time * 3.5) * 0.5 + 0.5);
+  drawDiamond(cx, cy - 3, w * (0.28 + rip * 0.24), h * (0.28 + rip * 0.24), null, CONFIG.colors.waterLight);
+
+  // Center pedestal
+  ctx.fillStyle = CONFIG.colors.stoneMid;
+  ctx.fillRect(cx - 5, cy - 18, 10, 15);
+  ctx.fillStyle = CONFIG.colors.stoneLight;
+  ctx.fillRect(cx - 4, cy - 18, 4, 15);
+  // Top spout
+  ctx.fillStyle = CONFIG.colors.stoneLight;
+  ctx.fillRect(cx - 7, cy - 21, 14, 4);
+
+  // Animated water arcs
+  const arcOffset = Math.sin(time * 6) * 2;
+  ctx.fillStyle = CONFIG.colors.waterFoam;
+  ctx.fillRect(cx - 2, cy - 24 - Math.abs(arcOffset), 4, 4);
+  ctx.fillStyle = CONFIG.colors.waterLight;
+  ctx.fillRect(cx - 8, cy - 17 + arcOffset * 0.5, 3, 3);
+  ctx.fillRect(cx + 5, cy - 17 - arcOffset * 0.5, 3, 3);
+}
+
+function drawBudOrFlower(cx, cy, cell, preview = false) {
+  const pulse = Math.sin(time * 3 + cell.x * 2 + cell.y) * 1.2;
+
+  if (cell.isGolden) {
+    // Soft golden aura
+    ctx.save();
+    ctx.fillStyle = CONFIG.colors.flowerGoldGlow;
+    ctx.globalAlpha = cell.bloomed ? 0.45 : 0.28;
+    ctx.beginPath();
+    ctx.arc(cx, cy - 8, 12 + pulse, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Stem & tiny leaves
+  ctx.fillStyle = CONFIG.colors.budStem;
+  ctx.fillRect(cx - 1.5, cy - 10, 3, 10);
+  ctx.fillRect(cx - 6, cy - 4, 5, 3);
+  ctx.fillRect(cx + 1, cy - 5, 5, 3);
+
+  if (cell.bloomed) {
+    const s = 1 + Math.sin(Math.min(1, cell.bloomAnim) * Math.PI) * 0.35;
+    ctx.save();
+    ctx.translate(cx, cy - 12);
+    ctx.scale(s, s);
+    // Pixel flower petals
+    ctx.fillStyle = cell.budColor;
+    ctx.fillRect(-7, -3, 14, 6);
+    ctx.fillRect(-3, -7, 6, 14);
+    // Center
+    ctx.fillStyle = cell.isGolden ? "#fff8d6" : "#fff1a8";
+    ctx.fillRect(-2.5, -2.5, 5, 5);
+    ctx.restore();
+  } else {
+    // Closed bud
+    ctx.fillStyle = cell.budColor;
+    ctx.fillRect(cx - 4, cy - 14 + (preview ? -3 : 0), 8, 7);
+    ctx.fillStyle = "rgba(255,255,255,0.45)";
+    ctx.fillRect(cx - 2, cy - 13 + (preview ? -3 : 0), 3, 2);
+  }
+
+  if (preview) {
+    ctx.save();
+    ctx.strokeStyle = CONFIG.colors.bloomPreview;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy - 10, 14 + pulse, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawWeed(cx, cy) {
+  ctx.fillStyle = CONFIG.colors.weedDark;
+  ctx.fillRect(cx - 8, cy - 6, 5, 8);
+  ctx.fillRect(cx + 3, cy - 5, 5, 7);
+  ctx.fillStyle = CONFIG.colors.weedLight;
+  ctx.fillRect(cx - 4, cy - 12, 8, 13);
+  ctx.fillRect(cx - 10, cy - 9, 5, 4);
+  ctx.fillRect(cx + 5, cy - 8, 5, 4);
+}
+
+function drawWeedSprout(cx, cy) {
+  const bob = Math.sin(time * 5) * 1.5;
+  ctx.fillStyle = CONFIG.colors.weedDark;
+  ctx.fillRect(cx - 1, cy - 7 + bob, 2, 7);
+  ctx.fillStyle = CONFIG.colors.weedLight;
+  ctx.fillRect(cx - 5, cy - 10 + bob, 4, 3);
+  ctx.fillRect(cx + 1, cy - 10 + bob, 4, 3);
+}
+
+// ============================================================
+// RENDER LOOP
+// ============================================================
+function update(dt) {
+  time += dt;
+
+  // Fade hint after first placement
+  if (hasPlacedOnce && hintAlpha > 0) {
+    hintAlpha = Math.max(0, hintAlpha - dt * 1.8);
+  }
+
+  // Update tile drop & bloom animations
+  for (let y = 0; y < CONFIG.gridSize; y++) {
+    for (let x = 0; x < CONFIG.gridSize; x++) {
+      const c = grid[y][x];
+      if (c.dropAnim < 1) c.dropAnim = Math.min(1, c.dropAnim + dt * 4.8);
+      if (c.bloomed && c.bloomAnim < 1) c.bloomAnim = Math.min(1, c.bloomAnim + dt * 3.0);
+    }
+  }
+
+  // Update particles
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vy += 90 * dt;
+    p.life -= dt;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+
+  // Update floating texts
+  for (let i = floatingTexts.length - 1; i >= 0; i--) {
+    const f = floatingTexts[i];
+    f.y -= 28 * dt;
+    f.life -= dt;
+    if (f.life <= 0) floatingTexts.splice(i, 1);
+  }
+
+  // Update bloom ripples
+  for (let i = bloomRipples.length - 1; i >= 0; i--) {
+    const r = bloomRipples[i];
+    if (r.delay > 0) {
+      r.delay -= dt;
+    } else {
+      r.t += dt * 2.4;
+      if (r.t >= 1) bloomRipples.splice(i, 1);
+    }
+  }
+}
+
+function drawUI() {
+  const { w, h, trayY } = layout;
+
+  // Top bar: Score, Best, Mute, Trowel
+  ctx.fillStyle = CONFIG.colors.uiText;
+  ctx.font = "bold 20px 'Courier New', monospace";
+  ctx.textAlign = "left";
+  ctx.fillText(`SCORE ${score}`, 18, 32);
+  ctx.font = "13px 'Courier New', monospace";
+  ctx.fillStyle = CONFIG.colors.uiMuted;
+  ctx.fillText(`BEST ${bestScore}`, 18, 50);
+
+  // Mute button (top right)
+  const muteRect = { x: w - 62, y: 14, w: 46, h: 36 };
+  layout.rects.mute = muteRect;
+  ctx.fillStyle = CONFIG.colors.uiBg;
+  ctx.strokeStyle = CONFIG.colors.uiBorder;
+  ctx.lineWidth = 2;
+  ctx.fillRect(muteRect.x, muteRect.y, muteRect.w, muteRect.h);
+  ctx.strokeRect(muteRect.x, muteRect.y, muteRect.w, muteRect.h);
+  ctx.fillStyle = CONFIG.colors.uiText;
+  ctx.font = "16px 'Courier New', monospace";
+  ctx.textAlign = "center";
+  ctx.fillText(muted ? "🔇" : "🔊", muteRect.x + muteRect.w * 0.5, muteRect.y + 24);
+
+  // Trowel button (top right, next to mute)
+  const trowelRect = { x: w - 120, y: 14, w: 50, h: 36 };
+  layout.rects.trowel = trowelRect;
+  ctx.fillStyle = trowelMode ? "#ffe89e" : (trowelsLeft > 0 ? CONFIG.colors.uiBg : "rgba(220,215,205,0.6)");
+  ctx.strokeStyle = trowelMode ? "#c78d1c" : CONFIG.colors.uiBorder;
+  ctx.fillRect(trowelRect.x, trowelRect.y, trowelRect.w, trowelRect.h);
+  ctx.strokeRect(trowelRect.x, trowelRect.y, trowelRect.w, trowelRect.h);
+  ctx.fillStyle = trowelsLeft > 0 ? CONFIG.colors.uiText : CONFIG.colors.uiMuted;
+  ctx.font = "bold 14px 'Courier New', monospace";
+  ctx.fillText(`⛏${trowelsLeft}`, trowelRect.x + trowelRect.w * 0.5, trowelRect.y + 24);
+
+  // Subtle first-run hint line (fades after first placement)
+  if (hintAlpha > 0.01) {
+    ctx.save();
+    ctx.globalAlpha = hintAlpha;
+    ctx.fillStyle = CONFIG.colors.uiText;
+    ctx.font = "13px 'Courier New', monospace";
+    ctx.textAlign = "center";
+    ctx.fillText("Tap tile to rotate · Drag onto garden", w * 0.5, Math.max(70, trayY - 26));
+    ctx.restore();
+  }
+
+  // Bottom tray: HOLD | CURRENT | QUEUE (3)
+  const boxS = Math.min(72, Math.floor((w - 60) / 5.4));
+  const gap = 10;
+  const totalW = boxS * 5 + gap * 4;
+  const startX = (w - totalW) * 0.5;
+  const y = trayY;
+
+  // HOLD slot
+  const holdRect = { x: startX, y, w: boxS, h: boxS };
+  layout.rects.hold = holdRect;
+  ctx.fillStyle = CONFIG.colors.uiBg;
+  ctx.strokeStyle = CONFIG.colors.uiBorder;
+  ctx.lineWidth = 2;
+  ctx.fillRect(holdRect.x, holdRect.y, holdRect.w, holdRect.h);
+  ctx.strokeRect(holdRect.x, holdRect.y, holdRect.w, holdRect.h);
+  ctx.fillStyle = CONFIG.colors.uiMuted;
+  ctx.font = "bold 10px 'Courier New', monospace";
+  ctx.textAlign = "center";
+  ctx.fillText("HOLD", holdRect.x + boxS * 0.5, holdRect.y - 5);
+  if (holdTile) {
+    drawPathTile(holdRect.x + boxS * 0.5, holdRect.y + boxS * 0.5, holdTile.type, holdTile.rot, 0.72);
+  }
+
+  // CURRENT tile slot
+  const curRect = { x: startX + boxS + gap, y: y - 4, w: boxS + 4, h: boxS + 4 };
+  layout.rects.current = curRect;
+  ctx.fillStyle = "#fffaf0";
+  ctx.strokeStyle = "#b85f40";
+  ctx.lineWidth = 3;
+  ctx.fillRect(curRect.x, curRect.y, curRect.w, curRect.h);
+  ctx.strokeRect(curRect.x, curRect.y, curRect.w, curRect.h);
+  ctx.fillStyle = "#b85f40";
+  ctx.font = "bold 10px 'Courier New', monospace";
+  ctx.fillText("NEXT", curRect.x + curRect.w * 0.5, curRect.y - 5);
+  if (currentTile && !dragging) {
+    drawPathTile(curRect.x + curRect.w * 0.5, curRect.y + curRect.h * 0.5, currentTile.type, currentTile.rot, 0.86);
+  }
+
+  // QUEUE (3 small previews)
+  for (let i = 0; i < CONFIG.queueLength; i++) {
+    const qx = startX + (boxS + gap) * (2 + i) + 4;
+    const qy = y + 6;
+    const qs = boxS - 8;
+    ctx.fillStyle = "rgba(250,246,236,0.75)";
+    ctx.strokeStyle = CONFIG.colors.uiBorder;
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(qx, qy, qs, qs);
+    ctx.strokeRect(qx, qy, qs, qs);
+    if (queue[i]) {
+      drawPathTile(qx + qs * 0.5, qy + qs * 0.5, queue[i].type, queue[i].rot, 0.6);
+    }
+  }
+
+  // Game Over overlay
+  if (gameOver) {
+    ctx.fillStyle = "rgba(42, 34, 28, 0.55)";
+    ctx.fillRect(0, 0, w, h);
+
+    const cw = Math.min(300, w - 40);
+    const ch = 180;
+    const cx = (w - cw) * 0.5;
+    const cy = (h - ch) * 0.5;
+    ctx.fillStyle = "#faf4e6";
+    ctx.strokeStyle = CONFIG.colors.wallTop;
+    ctx.lineWidth = 4;
+    ctx.fillRect(cx, cy, cw, ch);
+    ctx.strokeRect(cx, cy, cw, ch);
+
+    ctx.fillStyle = CONFIG.colors.uiText;
+    ctx.font = "bold 24px 'Courier New', monospace";
+    ctx.textAlign = "center";
+    ctx.fillText("GARDEN FULL", w * 0.5, cy + 46);
+    ctx.font = "bold 18px 'Courier New', monospace";
+    ctx.fillText(`SCORE ${score}`, w * 0.5, cy + 82);
+    ctx.font = "13px 'Courier New', monospace";
+    ctx.fillStyle = CONFIG.colors.uiMuted;
+    ctx.fillText(`BEST ${bestScore}`, w * 0.5, cy + 104);
+
+    const btn = { x: w * 0.5 - 70, y: cy + 122, w: 140, h: 38 };
+    layout.rects.restart = btn;
+    ctx.fillStyle = CONFIG.colors.wallTop;
+    ctx.fillRect(btn.x, btn.y, btn.w, btn.h);
+    ctx.fillStyle = "#fffaf0";
+    ctx.font = "bold 15px 'Courier New', monospace";
+    ctx.fillText("PLAY AGAIN", w * 0.5, btn.y + 24);
+  } else {
+    layout.rects.restart = null;
+  }
+}
+
+function draw() {
+  const { w, h } = layout;
+
+  // Soft spring morning background
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, CONFIG.colors.skyTop);
+  grad.addColorStop(1, CONFIG.colors.skyBottom);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Draw back terracotta walls
+  const wallH = Math.max(14, layout.tileH * 0.58);
+  for (let i = -1; i <= CONFIG.gridSize; i++) {
+    drawWallBlock(i, -1, wallH);
+    drawWallBlock(-1, i, wallH);
+  }
+
+  // Draw 7x7 isometric grid (back-to-front painter's order)
+  for (let y = 0; y < CONFIG.gridSize; y++) {
+    for (let x = 0; x < CONFIG.gridSize; x++) {
+      const cell = grid[y][x];
+      const { x: sx, y: sy } = isoToScreen(x, y);
+      const grassCol = (x + y) % 2 === 0 ? CONFIG.colors.grassLight : CONFIG.colors.grassDark;
+      drawDiamond(sx, sy, layout.tileW, layout.tileH, grassCol, "rgba(255,255,255,0.12)");
+
+      // Legal placement highlight ONLY while dragging/picked up
+      if (dragging && currentTile && !trowelMode) {
+        const isLegal = legalCells.some(lc => lc.x === x && lc.y === y);
+        if (isLegal) {
+          const isHover = hoverCell && hoverCell.x === x && hoverCell.y === y;
+          drawDiamond(sx, sy, layout.tileW * 0.9, layout.tileH * 0.9, isHover ? CONFIG.colors.highlightHover : CONFIG.colors.highlightLegal);
+        }
+      }
+
+      // Bloom ripple highlight
+      for (const r of bloomRipples) {
+        if (r.delay <= 0 && r.x === x && r.y === y) {
+          ctx.save();
+          ctx.globalAlpha = 1 - r.t;
+          drawDiamond(sx, sy, layout.tileW * (0.6 + r.t * 0.35), layout.tileH * (0.6 + r.t * 0.35), r.color);
+          ctx.restore();
+        }
+      }
+
+      // Cell contents
+      if (cell.kind === "fountain") {
+        drawFountain(sx, sy);
+      } else if (cell.kind === "path") {
+        const bounceY = cell.dropAnim < 1 ? -Math.sin(cell.dropAnim * Math.PI) * 14 : 0;
+        drawPathTile(sx, sy + bounceY, cell.tileType, cell.rot);
+      } else if (cell.kind === "bud") {
+        const isPreview = previewBlooms.some(b => b.x === x && b.y === y);
+        drawBudOrFlower(sx, sy, cell, isPreview);
+      } else if (cell.kind === "weed") {
+        drawWeed(sx, sy);
+        if (trowelMode) {
+          drawDiamond(sx, sy, layout.tileW * 0.9, layout.tileH * 0.9, null, "#ffbe2e");
+        }
+      } else if (cell.weedWarning > 0) {
+        drawWeedSprout(sx, sy);
+      }
+    }
+  }
+
+  // Hover ghost tile while dragging over legal cell
+  if (dragging && currentTile && hoverCell && isLegalPlacement(hoverCell.x, hoverCell.y, currentTile)) {
+    const pt = isoToScreen(hoverCell.x, hoverCell.y);
+    drawPathTile(pt.x, pt.y - 3, currentTile.type, currentTile.rot, 1, 0.72);
+  }
+
+  // Floating dragged tile under pointer
+  if (dragging && currentTile && !hoverCell) {
+    drawPathTile(dragPos.x, dragPos.y - 10, currentTile.type, currentTile.rot, 1, 0.9);
+  }
+
+  // Particles
+  for (const p of particles) {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+    ctx.fillStyle = p.color;
+    ctx.fillRect(p.x - p.size * 0.5, p.y - p.size * 0.5, p.size, p.size);
+    ctx.restore();
+  }
+
+  // Floating score texts
+  for (const f of floatingTexts) {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, f.life / f.maxLife);
+    ctx.font = "bold 16px 'Courier New', monospace";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#3d2f24";
+    ctx.fillText(f.text, f.x + 1, f.y + 1);
+    ctx.fillStyle = f.color;
+    ctx.fillText(f.text, f.x, f.y);
+    ctx.restore();
+  }
+
+  drawUI();
+}
+
+let lastTime = 0;
+function loop(now) {
+  const dt = Math.min(0.05, (now - lastTime) / 1000 || 0);
+  lastTime = now;
+  update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+
+// ============================================================
+// INPUT (Touch, Mouse, Keyboard)
+// ============================================================
+function hitRect(px, py, r) {
+  return r && px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
+}
+
+function getPointerPos(e) {
+  const rect = canvas.getBoundingClientRect();
+  return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+}
+
+canvas.addEventListener("pointerdown", (e) => {
+  initAudio();
+  const p = getPointerPos(e);
+  pointerDownPos = p;
+  pointerStartOnCurrent = false;
+
+  if (gameOver) {
+    if (hitRect(p.x, p.y, layout.rects.restart)) {
+      initGame();
+      playBlip(440, 0.08, "triangle", 0.06, 660);
+    }
+    return;
+  }
+
+  if (hitRect(p.x, p.y, layout.rects.mute)) {
+    muted = !muted;
+    return;
+  }
+  if (hitRect(p.x, p.y, layout.rects.trowel)) {
+    toggleTrowel();
+    return;
+  }
+  if (hitRect(p.x, p.y, layout.rects.hold)) {
+    swapHold();
+    return;
+  }
+
+  // If in trowel mode, try clearing a weed on board tap
+  if (trowelMode) {
+    const cell = screenToIso(p.x, p.y);
+    if (useTrowelAt(cell.x, cell.y)) return;
+  }
+
+  if (hitRect(p.x, p.y, layout.rects.current) && !animLocked) {
+    pointerStartOnCurrent = true;
+    dragging = true;
+    dragPos = p;
+    hoverCell = null;
+    previewBlooms = [];
+    recomputeLegalCells();
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+  }
+});
+
+canvas.addEventListener("pointermove", (e) => {
+  if (!dragging) return;
+  const p = getPointerPos(e);
+  dragPos = p;
+  const cell = screenToIso(p.x, p.y);
+  if (inBounds(cell.x, cell.y)) {
+    hoverCell = cell;
+    if (isLegalPlacement(cell.x, cell.y, currentTile)) {
+      previewBlooms = findConnectedBuds({ x: cell.x, y: cell.y, tile: currentTile });
+    } else {
+      previewBlooms = [];
+    }
+  } else {
+    hoverCell = null;
+    previewBlooms = [];
+  }
+});
+
+canvas.addEventListener("pointerup", (e) => {
+  if (!dragging) return;
+  const p = getPointerPos(e);
+  const movedDist = Math.hypot(p.x - pointerDownPos.x, p.y - pointerDownPos.y);
+
+  if (pointerStartOnCurrent && movedDist < 12) {
+    // Tap on current tile -> rotate
+    rotateCurrent(1);
+  } else if (hoverCell && isLegalPlacement(hoverCell.x, hoverCell.y, currentTile)) {
+    placeTileAt(hoverCell.x, hoverCell.y);
+  }
+
+  dragging = false;
+  hoverCell = null;
+  previewBlooms = [];
+  pointerStartOnCurrent = false;
+});
+
+canvas.addEventListener("pointercancel", () => {
+  dragging = false;
+  hoverCell = null;
+  previewBlooms = [];
+  pointerStartOnCurrent = false;
+});
+
+window.addEventListener("keydown", (e) => {
+  const k = e.key.toLowerCase();
+  if (gameOver && k === "r") {
+    initGame();
+    return;
+  }
+  if (k === "q") rotateCurrent(-1);
+  else if (k === "e") rotateCurrent(1);
+  else if (k === "h") swapHold();
+  else if (k === "escape") {
+    dragging = false;
+    trowelMode = false;
+    hoverCell = null;
+    previewBlooms = [];
+  }
+});
+
+window.addEventListener("resize", resize);
+
+// Start!
+resize();
+initGame();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
