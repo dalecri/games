@@ -1,6 +1,6 @@
 # Games
 
-Seventeen tiny browser games in one repo. Every game is a single self-contained HTML file (no build, no dependencies), shelved in its own folder as `index.html` so each one gets a clean URL:
+Twenty-one tiny browser games: eighteen in this repo, three guests linking out to their own homes. Every game is a single self-contained HTML file (no build, no dependencies), shelved in its own folder as `index.html` so each one gets a clean URL:
 
 `heycristobal.com/games/<folder>/`
 
@@ -26,6 +26,14 @@ Seventeen tiny browser games in one repo. Every game is a single self-contained 
 
 | Retro Rubic | [rubics-cube/](rubics-cube/) | A playable Rubik's cube in the browser. |
 | TIDE-AGE | [tide-age/](tide-age/) | A DOS-glyph roguelike in a drowned fen: ten classes, five-day expeditions and daily challenges, and the Drowned Warden who hunts by night. v2 adds a live tide, lantern lighting and FM bell audio. |
+
+Guest games (own homes, linked from the gallery):
+
+| Game | Play | About |
+|---|---|---|
+| Rito Quest | [visualizations/rito-quest/](https://heycristobal.com/visualizations/rito-quest/) | A pocket-sized LaBelle adventure: quest for four friends, gather their keys, and wake the portal. |
+| Iso Chess | [iso-chess/iso-chess.html](https://heycristobal.com/iso-chess/iso-chess.html) | Wizard-style chess on an isometric slab: animated character pieces that walk and fight their captures. |
+| Gnomeboy | [gnomeboy/](https://heycristobal.com/gnomeboy/) | Launch Barnaby the gnome, glide and dive for acorns. |
 
 ## Adding a game
 
