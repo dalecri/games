@@ -1,1262 +1,1514 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="theme-color" content="#1f1640">
-<title>BOXBOUND</title>
-<style>
-  :root{
-    --amber:#ffb347;
-    --cream:#fff1d6;
-    --card:#fff4e0;
-    --cardEdge:#e7c99a;
-    --cw:90px;              /* card width, set by script */
-  }
-  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-  html,body{margin:0;height:100%;overflow:hidden;background:#1f1640;color:var(--cream);
-    font-family:ui-rounded,"SF Pro Rounded",system-ui,-apple-system,sans-serif;
-    -webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-  canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
-
-  /* ---------- score corner ---------- */
-  #hud{position:fixed;top:calc(12px + env(safe-area-inset-top));left:14px;pointer-events:none;
-    font:600 12px/1.4 ui-monospace,Menlo,monospace;letter-spacing:.05em;text-shadow:0 1px 0 rgba(0,0,0,.3)}
-  #hud .score{font-size:24px;line-height:1.1}
-  #hud .dim{opacity:.7}
-  #hearts{display:flex;gap:4px;margin-top:7px}
-  #hearts svg{width:14px;height:13px}
-
-  /* ---------- top right icons ---------- */
-  #tools{position:fixed;top:calc(10px + env(safe-area-inset-top));right:12px;display:flex;gap:8px}
-  .icon{width:36px;height:36px;border-radius:11px;border:0;padding:0;background:rgba(20,12,40,.38);
-    color:var(--cream);display:grid;place-items:center;cursor:pointer;touch-action:manipulation}
-  .icon svg{width:18px;height:18px}
-  .icon.pulse{animation:ipulse 1s infinite;background:rgba(255,179,71,.35)}
-  @keyframes ipulse{0%,100%{box-shadow:0 0 0 0 rgba(255,179,71,.7)}50%{box-shadow:0 0 16px 6px rgba(255,179,71,.6)}}
-
-  /* ---------- the floor's cards ---------- */
-  #hand{position:fixed;left:0;right:0;bottom:calc(16px + env(safe-area-inset-bottom));
-    display:flex;justify-content:center;align-items:flex-end;gap:8px;pointer-events:none;transition:opacity .3s}
-  .card{pointer-events:auto;position:relative;width:var(--cw);height:calc(var(--cw)*1.36);flex:none;
-    border-radius:12px;background:var(--card);border:2px solid var(--cardEdge);color:#5a3d22;
-    box-shadow:0 5px 0 #c9a26a,0 10px 18px rgba(20,10,40,.35);
-    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:5px;
-    cursor:pointer;touch-action:manipulation;transition:transform .18s,box-shadow .18s,opacity .2s,filter .2s}
-  .card svg{width:82%;height:auto;display:block}
-  .card .nm{font:700 calc(var(--cw)*.12)/1.1 ui-rounded,system-ui,sans-serif;text-align:center}
-  .card .k{position:absolute;top:4px;left:7px;font:700 10px ui-monospace,monospace;opacity:.4}
-  .card.sel{transform:translateY(-14px);
-    box-shadow:0 5px 0 #c9a26a,0 0 0 3px var(--amber),0 0 26px 6px rgba(255,179,71,.5)}
-  .card.dead{opacity:.45;filter:saturate(.25)}
-  .card.spent{cursor:default;border-color:#5a4580;box-shadow:0 5px 0 #1b1033;opacity:.35;
-    background:repeating-linear-gradient(45deg,rgba(255,179,71,.15) 0 4px,transparent 4px 10px),linear-gradient(160deg,#4a2f7a,#2a1a4c)}
-  .card.deal{animation:deal .34s ease-out backwards}
-  .card.shake{animation:shake .36s}
-  @keyframes deal{from{transform:translateY(70px) rotate(6deg);opacity:0}to{transform:none;opacity:1}}
-  @keyframes shake{0%,100%{translate:0}20%{translate:-7px}40%{translate:7px}60%{translate:-4px}80%{translate:4px}}
-
-  /* the one-per-floor Undo: a precious card back */
-  #undo{pointer-events:auto;position:relative;flex:none;width:calc(var(--cw)*.72);height:calc(var(--cw)*1.1);
-    border-radius:11px;border:2px solid #ffcf85;cursor:pointer;touch-action:manipulation;margin-left:4px;
-    background:
-      repeating-linear-gradient(45deg,rgba(255,179,71,.22) 0 4px,transparent 4px 10px),
-      repeating-linear-gradient(-45deg,rgba(255,179,71,.22) 0 4px,transparent 4px 10px),
-      linear-gradient(160deg,#4a2f7a,#2a1a4c);
-    color:#ffe2b0;font:800 11px/1.1 ui-rounded,system-ui,sans-serif;letter-spacing:.06em;
-    box-shadow:0 4px 0 #1b1033,0 8px 16px rgba(10,5,30,.4);overflow:hidden;
-    display:flex;align-items:flex-end;justify-content:center;padding-bottom:8px;transition:opacity .3s,transform .18s}
-  #undo::before{content:"";position:absolute;inset:-40%;
-    background:linear-gradient(115deg,transparent 40%,rgba(255,255,255,.35) 50%,transparent 60%);animation:glint 3.2s infinite}
-  #undo .gem{position:absolute;top:28%;left:50%;width:14px;height:14px;margin-left:-7px;
-    background:var(--amber);transform:rotate(45deg);border-radius:2px;box-shadow:0 0 10px var(--amber)}
-  #undo.used{opacity:.22;cursor:default;filter:grayscale(1)}
-  #undo.used::before{display:none}
-  #undo.urgent{animation:pulse 1s infinite}
-  @keyframes glint{0%,60%{transform:translateX(-60%)}100%{transform:translateX(60%)}}
-  @keyframes pulse{0%,100%{transform:translateY(0);box-shadow:0 4px 0 #1b1033,0 0 0 0 rgba(255,179,71,.7)}
-    50%{transform:translateY(-6px);box-shadow:0 4px 0 #1b1033,0 0 22px 8px rgba(255,179,71,.6)}}
-
-  /* ---------- first run hint ---------- */
-  #hint{position:fixed;left:0;right:0;text-align:center;pointer-events:none;
-    font:600 13px ui-rounded,system-ui,sans-serif;opacity:.85;transition:opacity .8s}
-  #hint.gone{opacity:0}
-
-  /* ---------- game over ---------- */
-  #over{position:fixed;inset:0;display:grid;place-items:center;background:rgba(18,10,36,.45);
-    transition:opacity .35s;backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px)}
-  #over.hide{opacity:0;pointer-events:none}
-  .panel{background:var(--card);color:#4a3020;border-radius:18px;padding:22px 26px 20px;
-    min-width:250px;text-align:center;box-shadow:0 8px 0 #c9a26a,0 24px 50px rgba(10,5,30,.5)}
-  .why{font:700 13px ui-rounded,system-ui,sans-serif;opacity:.6;letter-spacing:.06em;text-transform:uppercase}
-  .stats{display:flex;justify-content:center;gap:22px;margin:14px 0 6px}
-  .stats b{display:block;font:800 28px ui-monospace,Menlo,monospace;color:#3a2414}
-  .stats span{font:600 11px ui-rounded,system-ui,sans-serif;opacity:.6}
-  #oNew{font:800 12px ui-rounded,system-ui,sans-serif;color:#d9822b;height:16px;margin-bottom:10px}
-  #again{border:0;border-radius:14px;padding:14px 30px;font:800 17px ui-rounded,system-ui,sans-serif;
-    background:var(--amber);color:#3a2210;box-shadow:0 5px 0 #c97a22;cursor:pointer;touch-action:manipulation}
-  #again:active{transform:translateY(3px);box-shadow:0 2px 0 #c97a22}
-</style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>BOX FORT</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #1b1730;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      color: #fff3e6;
+      touch-action: none;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    /* Minimal UI overlays */
+    .hud-top {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      pointer-events: none;
+      z-index: 10;
+      gap: 8px;
+    }
+    .panel {
+      background: rgba(24, 19, 43, 0.72);
+      border: 2px solid rgba(255, 224, 189, 0.28);
+      border-radius: 10px;
+      padding: 8px 12px;
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      pointer-events: auto;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+    }
+    .title {
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: 0.14em;
+      color: #ffd59e;
+      text-shadow: 0 2px 0 #2a1d3d;
+    }
+    .stats {
+      display: flex;
+      gap: 14px;
+      margin-top: 4px;
+      font-size: 12px;
+      color: #f6e7d8;
+    }
+    .stats b {
+      color: #ffbe6b;
+      font-size: 13px;
+    }
+    .water-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: #a9e1ff;
+    }
+    .water-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 2px;
+      background: #4fa8e8;
+      box-shadow: 0 0 8px #4fa8e8;
+    }
+    .hud-bottom {
+      position: fixed;
+      bottom: 14px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 10px;
+      pointer-events: none;
+      z-index: 10;
+      flex-wrap: wrap;
+    }
+    .btn {
+      pointer-events: auto;
+      appearance: none;
+      border: 2px solid #ffd59e55;
+      background: linear-gradient(180deg, #3c2f59 0%, #271f3d 100%);
+      color: #fff3e6;
+      font-family: inherit;
+      font-weight: 700;
+      font-size: 12px;
+      letter-spacing: 0.06em;
+      padding: 10px 14px;
+      border-radius: 10px;
+      cursor: pointer;
+      box-shadow: 0 4px 0 #171226, 0 8px 16px rgba(0, 0, 0, 0.25);
+      transition: transform 0.08s ease, border-color 0.15s ease, opacity 0.15s ease;
+    }
+    .btn:active {
+      transform: translateY(2px);
+      box-shadow: 0 2px 0 #171226;
+    }
+    .btn:disabled {
+      opacity: 0.4;
+      cursor: default;
+      transform: none;
+    }
+    .btn-accent {
+      border-color: #ffbe6b88;
+      background: linear-gradient(180deg, #b86c36 0%, #864823 100%);
+      box-shadow: 0 4px 0 #4d2611, 0 8px 16px rgba(0, 0, 0, 0.28);
+    }
+    .btn-small {
+      padding: 6px 10px;
+      font-size: 11px;
+    }
+    .hint {
+      position: fixed;
+      bottom: 72px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 12px;
+      color: #ffe5c2;
+      background: rgba(24, 19, 43, 0.72);
+      border: 1px solid rgba(255, 224, 189, 0.28);
+      padding: 6px 12px;
+      border-radius: 999px;
+      pointer-events: none;
+      white-space: nowrap;
+      transition: opacity 0.6s ease;
+      z-index: 10;
+    }
+    .hint.hidden {
+      opacity: 0;
+    }
+    .overlay {
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: rgba(16, 12, 30, 0.62);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      z-index: 30;
+      padding: 20px;
+    }
+    .overlay.show {
+      display: flex;
+    }
+    .modal {
+      background: #241d3a;
+      border: 3px solid #ffd59e66;
+      border-radius: 16px;
+      padding: 24px 28px;
+      text-align: center;
+      max-width: 340px;
+      width: 100%;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
+    }
+    .modal h2 {
+      margin: 0 0 8px;
+      font-size: 24px;
+      letter-spacing: 0.14em;
+      color: #ffbe6b;
+    }
+    .modal p {
+      margin: 6px 0;
+      font-size: 13px;
+      color: #f4e4d4;
+    }
+    .modal .scores {
+      margin: 14px 0 18px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .score-box {
+      background: rgba(14, 10, 26, 0.55);
+      border: 1px solid rgba(255, 224, 189, 0.2);
+      border-radius: 10px;
+      padding: 10px;
+    }
+    .score-box span {
+      display: block;
+      font-size: 11px;
+      color: #c9b8d4;
+    }
+    .score-box strong {
+      display: block;
+      font-size: 20px;
+      color: #ffd59e;
+      margin-top: 2px;
+    }
+    .toast {
+      position: fixed;
+      top: 76px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      color: #fff3d1;
+      text-shadow: 0 2px 0 #241936;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+      z-index: 20;
+    }
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(-4px);
+    }
+  </style>
 </head>
 <body>
-<canvas id="c"></canvas>
+  <canvas id="game"></canvas>
 
-<div id="hud">
-  <div class="score" id="hScore">0</div>
-  <div class="dim">FLOOR <span id="hFloor">1</span></div>
-  <div class="dim">BEST <span id="hBest">0</span></div>
-  <div id="hearts"></div>
-</div>
-
-<div id="tools">
-  <button class="icon" id="mute" aria-label="Sound"></button>
-  <button class="icon" id="retry" aria-label="Retry floor">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v5h5"/></svg>
-  </button>
-  <button class="icon" id="giveup" aria-label="Give up">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg>
-  </button>
-</div>
-
-<div id="hint" class="gone">Pick a card, click a box</div>
-<div id="hand"></div>
-
-<div id="over" class="hide">
-  <div class="panel">
-    <div class="why" id="oWhy">Out of lives</div>
-    <div class="stats">
-      <div><b id="oF">0</b><span>floors</span></div>
-      <div><b id="oS">0</b><span>score</span></div>
-      <div><b id="oB">0</b><span>best</span></div>
+  <!-- Minimal Top HUD -->
+  <div class="hud-top">
+    <div class="panel">
+      <div class="title">BOX FORT</div>
+      <div class="stats">
+        <span>SCORE <b id="uiScore">0</b></span>
+        <span>HT <b id="uiHeight">1</b></span>
+        <span>BEST <b id="uiBest">0</b></span>
+      </div>
     </div>
-    <div id="oNew"></div>
-    <button id="again">Climb again</button>
+
+    <div class="panel" style="display:flex; align-items:center; gap:10px;">
+      <div class="water-pill">
+        <span class="water-dot"></span>
+        <span id="uiWater">WATER 0 · 6</span>
+      </div>
+      <button class="btn btn-small" id="btnMute" title="Toggle Sound">SFX</button>
+    </div>
   </div>
-</div>
 
-<script>
-(() => {
-'use strict';
+  <!-- Floating combo/event text -->
+  <div class="toast" id="uiToast"></div>
 
-/* =====================================================================
-   KNOBS: the main things you might want to tweak live here.
-   ===================================================================== */
+  <!-- First-run hint (fades after first drop) -->
+  <div class="hint" id="uiHint">Drag to place · Tap / Q E to rotate · H hold</div>
 
-// Size of each floor (box columns across and deep).
-const COLS = 5, ROWS = 5;
+  <!-- Minimal Bottom Controls -->
+  <div class="hud-bottom">
+    <button class="btn" id="btnCamLeft" title="Rotate View Left (A / ←)">↶</button>
+    <button class="btn" id="btnRotate">ROTATE</button>
+    <button class="btn" id="btnHold">HOLD</button>
+    <button class="btn btn-accent" id="btnLift">LIFT ×1</button>
+    <button class="btn" id="btnCamRight" title="Rotate View Right (D / →)">↷</button>
+  </div>
 
-// Lives. Retrying a floor costs one. You win one back every HEART_EVERY floors.
-const HEARTS = 3;
-const HEART_EVERY = 5;
+  <!-- Game Over Overlay -->
+  <div class="overlay" id="gameOverOverlay">
+    <div class="modal">
+      <h2 id="goTitle">RUN OVER</h2>
+      <p id="goReason">The water reached the cat.</p>
+      <div class="scores">
+        <div class="score-box">
+          <span>SCORE</span>
+          <strong id="goScore">0</strong>
+        </div>
+        <div class="score-box">
+          <span>HEIGHT</span>
+          <strong id="goHeight">1</strong>
+        </div>
+        <div class="score-box">
+          <span>BEST SCORE</span>
+          <strong id="goBestScore">0</strong>
+        </div>
+        <div class="score-box">
+          <span>BEST HEIGHT</span>
+          <strong id="goBestHeight">1</strong>
+        </div>
+      </div>
+      <button class="btn btn-accent" id="btnRestart" style="width:100%;">PLAY AGAIN (R)</button>
+    </div>
+  </div>
 
-// How many finished floors stay visible under you.
-const FLOORS_SHOWN_BELOW = 5;
+  <script>
+    // =========================================================================
+    //  CONFIG — All main game knobs in one beginner-editable place
+    // =========================================================================
+    const CONFIG = {
+      GRID_SIZE: 5,              // 5 x 5 floor
+      WATER_EVERY: 6,            // Rising water increases 1 level every N placements
+      SOGGY_TURNS: 2,            // Wet boxes collapse 1 level after N more turns
+      QUEUE_SIZE: 4,             // Current piece + next 3 visible
 
-// Points.
-const POINTS = { clear: 100, cardLeft: 25, fish: 40, perfect: 50 };
+      // Scoring
+      POINTS_PER_HEIGHT: 10,     // Cat height * 10
+      COMBO_BONUS: 5,            // Each step climbed in a chain without pause
+      STAIRCASE_BONUS: 30,       // Cat climbs 3 turns in a row
 
-// Difficulty by floor number.
-//   cards:  how many cards you get for the floor
-//   deck:   which cards can show up (bigger number = more often)
-//   decoys: extra boxes that are not on the solution path
-//   ice / spring / fish: how many of each special box
-function floorRules(n){
-  if (n <= 2) return { cards:3, deck:{ hop:3, diag:2, leap2:2 },                         decoys:4, ice:0, spring:0, fish:1 };
-  if (n <= 5) return { cards:4, deck:{ hop:3, diag:2, leap2:2, knight:1.5 },             decoys:5, ice:n >= 4 ? 1 : 0, spring:0, fish:1 };
-  if (n <= 9) return { cards:4, deck:{ hop:2, diag:2, leap2:2, knight:2, leap3:1 },      decoys:5, ice:1, spring:1, fish:2 };
-  return             { cards:5, deck:{ hop:2, diag:2, leap2:2, knight:2, leap3:1.5 },    decoys:6, ice:2, spring:1, fish:2 };
-}
+      // Piece spawn weights (higher = more frequent)
+      PIECE_WEIGHTS: {
+        single: 3,
+        double: 4,
+        tall: 2.5,
+        lpiece: 3,
+      },
 
-// Animation feel (seconds).
-const JUMP_TIME = 0.34;
-const BOUNCE_TIME = 0.4;
-const SLIDE_TIME = 0.2;
+      // Animation speeds (seconds)
+      DROP_DURATION: 0.22,
+      HOP_DURATION: 0.26,
 
-// Colours.
-const SKY = ['#1f1640', '#43306f', '#9a5e86', '#f4ad86'];
-const AMBER = '#ffb347';
-const FOG = '22,14,40';
-const BOX_PAL = {
-  normal: { top:'#d9a66b', left:'#b98346', right:'#9c6936', tape:'#ecd29e', tapeSide:'#d7b77d', edge:'#5b3a20' },
-  spring: { top:'#d9a66b', left:'#b98346', right:'#9c6936', tape:'#ecd29e', tapeSide:'#d7b77d', edge:'#5b3a20' },
-  ice:    { top:'#d8eff9', left:'#a9d3ea', right:'#86b8d6', tape:'#ffffff', tapeSide:'#e8f6fc', edge:'#4a7894' },
-  exit:   { top:'#f6c76e', left:'#dd9f45', right:'#bd822c', tape:'#ffe7ae', tapeSide:'#f0cd85', edge:'#6e4710' },
-};
-// Voxel colours: each little cube has a lit top, a mid left side and a shaded right side.
-const VOX = {
-  k: { top:'#56476c', left:'#30253e', right:'#1c1527' },   // cat fur
-  s: { top:'#ff8f62', left:'#e8603c', right:'#b0402a' },   // scarf
-  e: { top:'#ffe6a6', left:'#ffd27a', right:'#d9a24a' },   // eyes
-  n: { top:'#ffc2c8', left:'#f2a0a8', right:'#c97a84' },   // nose
-  f: { top:'#ffb39a', left:'#ff8a6b', right:'#d0604a' },   // fish
-  g: { top:'#ffd0bf', left:'#ffa98f', right:'#d9826a' },   // fish fins
-  d: { top:'#3a2430', left:'#2a1a20', right:'#1a1014' },   // fish eye
-  L: { top:'#fff6e4', left:'#f0dcb6', right:'#c9a978' },   // ladder
-};
-// Size of one cat cube, as a fraction of a box. Bigger = chunkier cat.
-const CAT_VOXEL = 0.11;
-const CAT_VOXEL_TALL = 1.3;   // cat cubes are a bit taller than wide
+      // Colors (Cozy Dusk palette)
+      COLORS: {
+        skyTop: '#1d1938',
+        skyMid: '#5a3d66',
+        skyBottom: '#f2a679',
+        sun: '#ffd7a1',
+        floorLight: '#493c61',
+        floorDark: '#3c3052',
+        floorEdge: '#271e38',
+        tape: '#e9c79b',
+        tapeWet: '#9f8769',
+        waterTop: 'rgba(66, 152, 214, 0.56)',
+        waterSide: 'rgba(42, 108, 168, 0.72)',
+        waterShimmer: 'rgba(205, 240, 255, 0.65)',
+        catBody: '#1e1926',
+        catEarInner: '#5e4358',
+        catEye: '#ffe399',
+        scarf: '#f59c38',
+        scarfShade: '#c96f1e',
+        ghostOk: 'rgba(255, 232, 173, 0.5)',
+        ghostBad: 'rgba(255, 107, 107, 0.5)',
+      },
 
-/* =====================================================================
-   JUMP CARDS: name and which tiles they reach (x across, y deep).
-   ===================================================================== */
-const CARDS = {
-  hop:    { name:'Hop 1',       offs:[[1,0],[-1,0],[0,1],[0,-1]] },
-  diag:   { name:'Diagonal',    offs:[[1,1],[1,-1],[-1,1],[-1,-1]] },
-  leap2:  { name:'Leap 2',      offs:[[2,0],[-2,0],[0,2],[0,-2]] },
-  leap3:  { name:'Long Leap 3', offs:[[3,0],[-3,0],[0,3],[0,-3]] },
-  knight: { name:'Knight',      offs:[[2,1],[2,-1],[-2,1],[-2,-1],[1,2],[1,-2],[-1,2],[-1,-2]] },
-};
+      // Slight cardboard color variations per box
+      BOX_PALETTES: [
+        { top: '#d6a46f', left: '#b58250', right: '#9b6c40' },
+        { top: '#cfa06e', left: '#ad7d4e', right: '#91663d' },
+        { top: '#deb07c', left: '#be8c57', right: '#a37546' },
+        { top: '#c99663', left: '#a67546', right: '#8c6038' },
+      ],
+      WET_TINT: { top: '#7d6958', left: '#615043', right: '#4f4036' },
+    };
 
-/* =====================================================================
-   Small helpers
-   ===================================================================== */
-const $ = s => document.querySelector(s);
-const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
-const lerp = (a,b,t) => a + (b-a)*t;
-const rand = Math.random;
-const k2 = (x,y) => x + ',' + y;
-const inBounds = (x,y) => x >= 0 && y >= 0 && x < COLS && y < ROWS;
-const load = k => { try { return localStorage.getItem('boxbound.' + k); } catch(e) { return null; } };
-const save = (k,v) => { try { localStorage.setItem('boxbound.' + k, v); } catch(e) {} };
-function shuffleArr(a){ for (let i=a.length-1;i>0;i--){ const j=(rand()*(i+1))|0; [a[i],a[j]]=[a[j],a[i]]; } return a; }
-function pickWeighted(w){ let t=0; for (const k in w) t+=w[k]; let r=rand()*t; for (const k in w){ if ((r-=w[k])<0) return k; } return Object.keys(w)[0]; }
-function shade(hex, f){
-  const n = parseInt(hex.slice(1), 16);
-  const r = clamp(Math.round(((n>>16)&255)*f),0,255), g = clamp(Math.round(((n>>8)&255)*f),0,255), b = clamp(Math.round((n&255)*f),0,255);
-  return `rgb(${r},${g},${b})`;
-}
+    // Piece definitions: list of { x, y, h } relative to pivot (0,0)
+    const PIECE_DEFS = {
+      single: [{ x: 0, y: 0, h: 1 }],
+      double: [{ x: 0, y: 0, h: 1 }, { x: 1, y: 0, h: 1 }],
+      tall:   [{ x: 0, y: 0, h: 2 }],
+      lpiece: [{ x: 0, y: 0, h: 1 }, { x: 1, y: 0, h: 1 }, { x: 0, y: 1, h: 1 }],
+    };
 
-/* =====================================================================
-   Canvas setup (sharp on retina)
-   ===================================================================== */
-const canvas = $('#c'), mainCtx = canvas.getContext('2d');
-let ctx = mainCtx;
-// The cat is drawn on its own layer first, so it can be shown see-through behind boxes without smudging.
-const catLayer = document.createElement('canvas'), catCtx = catLayer.getContext('2d');
-let vw = 0, vh = 0, dpr = 1, TW = 64, TH = 32, BH = 32, PIX = 3, cardW = 90;
-let ox = 0, oy = 0;
+    // 8 directions for cat movement
+    const DIRS_8 = [
+      { dx: -1, dy: -1 }, { dx: 0, dy: -1 }, { dx: 1, dy: -1 },
+      { dx: -1, dy:  0 },                    { dx: 1, dy:  0 },
+      { dx: -1, dy:  1 }, { dx: 0, dy:  1 }, { dx: 1, dy:  1 },
+    ];
 
-function resize(){
-  dpr = Math.min(window.devicePixelRatio || 1, 3);
-  vw = window.innerWidth; vh = window.innerHeight;
-  canvas.width = Math.round(vw*dpr); canvas.height = Math.round(vh*dpr);
-  catLayer.width = canvas.width; catLayer.height = canvas.height;
-  sizeCards();
-  TW = clamp(Math.min(vw*0.84/((COLS+ROWS)/2), (vh - cardW*1.4)/4.4), 40, 112);
-  TH = TW/2; BH = TH;
-  PIX = Math.max(2, Math.round(TW/20));
-  $('#hint').style.bottom = `calc(${cardW*1.36 + 34}px + env(safe-area-inset-bottom))`;
-}
-// Card width depends on how many cards this floor has.
-function sizeCards(){
-  const n = (floors && floors[cur]) ? floors[cur].cards.length : 3;
-  const slots = n + 0.8;
-  cardW = clamp(Math.min((vw - 28 - 8*n)/slots, vh*0.15), 50, 112);
-  document.documentElement.style.setProperty('--cw', cardW + 'px');
-}
+    // =========================================================================
+    //  TINY WEBAUDIO SFX (no external files)
+    // =========================================================================
+    class SoundFX {
+      constructor() {
+        this.ctx = null;
+        this.muted = false;
+      }
+      unlock() {
+        if (!this.ctx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) this.ctx = new AC();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+      }
+      blip(freq, duration = 0.08, type = 'triangle', vol = 0.08, slide = 0) {
+        if (this.muted || !this.ctx) return;
+        const t = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, t);
+        if (slide) osc.frequency.exponentialRampToValueAtTime(Math.max(40, freq + slide), t + duration);
+        gain.gain.setValueAtTime(vol, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(t);
+        osc.stop(t + duration);
+      }
+      drop()     { this.blip(180, 0.11, 'square', 0.06, -90); }
+      rotate()   { this.blip(420, 0.05, 'triangle', 0.05, 80); }
+      hold()     { this.blip(320, 0.07, 'sine', 0.06, 120); }
+      hop()      { this.blip(360, 0.12, 'triangle', 0.07, 220); }
+      combo()    { this.blip(520, 0.1, 'triangle', 0.08, 180); setTimeout(() => this.blip(680, 0.14, 'triangle', 0.08, 140), 70); }
+      lift()     { this.blip(260, 0.22, 'sawtooth', 0.06, 300); }
+      water()    { this.blip(140, 0.2, 'sine', 0.07, -40); }
+      collapse() { this.blip(110, 0.16, 'square', 0.06, -50); }
+      gameover() { this.blip(220, 0.25, 'sawtooth', 0.07, -140); }
+    }
+    const sfx = new SoundFX();
 
-// World (X across, Y deep, Z up) to screen.
-function P(X, Y, Z){ return [ox + (X - Y)*TW*0.5, oy + (X + Y)*TH*0.5 - Z*BH]; }
+    // =========================================================================
+    //  GAME STATE
+    // =========================================================================
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
 
-/* =====================================================================
-   Sound: tiny WebAudio blips, no files
-   ===================================================================== */
-let actx = null, muted = load('muted') === '1';
-function ensureAudio(){
-  if (!actx){ try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch(e){} }
-  if (actx && actx.state === 'suspended') actx.resume();
-}
-function tone(freq, dur, type, vol, slideTo, delay){
-  if (muted || !actx) return;
-  const t = actx.currentTime + (delay || 0);
-  const o = actx.createOscillator(), g = actx.createGain();
-  o.type = type || 'square';
-  o.frequency.setValueAtTime(freq, t);
-  if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
-  g.gain.setValueAtTime(vol || 0.05, t);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g); g.connect(actx.destination);
-  o.start(t); o.stop(t + dur + 0.03);
-}
-const SFX = {
-  pick:   () => tone(880, 0.035, 'square', 0.025),
-  dead:   () => tone(170, 0.14, 'square', 0.03, 110),
-  hop:    () => tone(380, 0.09, 'square', 0.035, 720),
-  land:   () => tone(150, 0.09, 'triangle', 0.09, 70),
-  spring: () => tone(200, 0.28, 'sine', 0.08, 900),
-  slide:  () => tone(1200, 0.16, 'sine', 0.025, 700),
-  crumble:() => tone(200, 0.2, 'triangle', 0.035, 90),
-  fish:   () => [880, 1175].forEach((f,i) => tone(f, 0.1, 'square', 0.03, null, i*0.07)),
-  clear:  () => [523, 659, 784, 1047].forEach((f,i) => tone(f, 0.14, 'square', 0.035, null, i*0.08)),
-  undo:   () => tone(700, 0.18, 'sine', 0.05, 350),
-  stuck:  () => tone(220, 0.3, 'triangle', 0.05, 140),
-  over:   () => [440, 330, 220].forEach((f,i) => tone(f, 0.18, 'triangle', 0.05, null, i*0.13)),
-};
-function drawMuteIcon(){
-  $('#mute').innerHTML = muted
-    ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>'
-    : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 8.5a5 5 0 0 1 0 7"/><path d="M19.5 6a8.5 8.5 0 0 1 0 12"/></svg>';
-}
+    let viewW = 800, viewH = 600, dpr = 1;
+    let iso = { originX: 400, originY: 360, tileW: 64, tileH: 32, boxH: 26 };
 
-/* =====================================================================
-   PUZZLE RULES (pure functions, shared by the game and the solver)
-   ===================================================================== */
+    // Camera rotation (0..3 quarter-turns, smoothed with currentAngle)
+    let viewRot = 0;            // integer quarter-turns (0, 1, 2, 3)
+    let viewAngle = 0;          // smooth animated angle in radians
 
-// From a box, jump by (dx,dy). Ice slides you one more tile the same way,
-// a spring repeats the same jump again. Returns every box you touch, in order.
-function chain(typeAt, from, dx, dy){
-  const stops = [{ x:from.x+dx, y:from.y+dy, kind:'jump' }];
-  const sx = Math.sign(dx), sy = Math.sign(dy);
-  let p = stops[0];
-  for (let g = 0; g < 4; g++){
-    const t = typeAt(p.x, p.y);
-    let q;
-    if (t === 'ice') q = { x:p.x+sx, y:p.y+sy, kind:'slide' };
-    else if (t === 'spring') q = { x:p.x+dx, y:p.y+dy, kind:'bounce' };
-    else break;
-    if (!inBounds(q.x,q.y) || !typeAt(q.x,q.y) || (q.x === from.x && q.y === from.y)) break;
-    stops.push(q); p = q;
-  }
-  return stops;
-}
+    let grid = [];          // grid[y][x] = array of box objects { colorIdx, soggyTurns, sag, dropOffset, squash }
+    let cat = { x: 2, y: 2, visualX: 2, visualY: 2, visualZ: 1, hopT: 0, hopping: false, fromX: 2, fromY: 2, fromZ: 1, toX: 2, toY: 2, toZ: 1, squash: 0 };
+    let queue = [];         // array of { type, rot }
+    let holdSlot = null;    // null or { type, rot }
+    let liftLeft = 1;
+    let waterLevel = 0;
+    let placements = 0;
+    let score = 0;
+    let bestScore = parseInt(localStorage.getItem('boxfort_best_score') || '0', 10);
+    let bestHeight = parseInt(localStorage.getItem('boxfort_best_height') || '1', 10);
+    let climbStreak = 0;
+    let gameOver = false;
+    let firstDropDone = localStorage.getItem('boxfort_hint_done') === '1';
 
-// Fewest cards needed to reach the ladder box (null = impossible).
-// Every box you leave collapses, exactly like in the game.
-function solve(spec){
-  const removed = new Set();
-  const typeAt = (x,y) => { const k = k2(x,y); return removed.has(k) ? undefined : spec.types.get(k); };
-  const exitK = k2(spec.exit.x, spec.exit.y);
-  const N = spec.cards.length;
-  let best = null;
-  (function dfs(pos, mask, depth){
-    if (best !== null && depth + 1 >= best) return;
-    const tried = new Set();
-    for (let i = 0; i < N; i++){
-      if (mask & (1 << i)) continue;
-      const type = spec.cards[i];
-      if (tried.has(type)) continue;
-      tried.add(type);
-      for (const [dx,dy] of CARDS[type].offs){
-        const tx = pos.x+dx, ty = pos.y+dy;
-        if (!inBounds(tx,ty) || !typeAt(tx,ty)) continue;
-        const stops = chain(typeAt, pos, dx, dy);
-        const fin = stops[stops.length-1];
-        const rem = [k2(pos.x,pos.y)].concat(stops.slice(0,-1).map(s => k2(s.x,s.y)));
-        rem.forEach(k => removed.add(k));
-        if (k2(fin.x,fin.y) === exitK){ if (best === null || depth + 1 < best) best = depth + 1; }
-        else dfs(fin, mask | (1 << i), depth + 1);
-        rem.forEach(k => removed.delete(k));
+    // Interaction / pointer state
+    let hoverCell = null;   // { x, y }
+    let isDragging = false;
+    let dragStart = null;
+    let dragMoved = false;
+    let isOrbiting = false;
+    let orbitTimer = null;
+    let orbitStartAngle = 0;
+    let activeDropAnim = null; // { boxes: [{x,y,z}], t, dur }
+    let inputLocked = false;
+    let particles = [];
+    let drips = [];
+    let lastTime = 0;
+    let time = 0;
+
+    // UI elements
+    const uiScore = document.getElementById('uiScore');
+    const uiHeight = document.getElementById('uiHeight');
+    const uiBest = document.getElementById('uiBest');
+    const uiWater = document.getElementById('uiWater');
+    const uiToast = document.getElementById('uiToast');
+    const uiHint = document.getElementById('uiHint');
+    const btnRotate = document.getElementById('btnRotate');
+    const btnHold = document.getElementById('btnHold');
+    const btnLift = document.getElementById('btnLift');
+    const btnCamLeft = document.getElementById('btnCamLeft');
+    const btnCamRight = document.getElementById('btnCamRight');
+    const btnMute = document.getElementById('btnMute');
+    const gameOverOverlay = document.getElementById('gameOverOverlay');
+
+    // =========================================================================
+    //  HELPERS: Pieces, Grid, Cat Pathfinding
+    // =========================================================================
+    function weightedRandomPiece() {
+      const entries = Object.entries(CONFIG.PIECE_WEIGHTS);
+      const total = entries.reduce((sum, [, w]) => sum + w, 0);
+      let r = Math.random() * total;
+      for (const [type, w] of entries) {
+        r -= w;
+        if (r <= 0) return { type, rot: 0 };
+      }
+      return { type: 'single', rot: 0 };
+    }
+
+    function getRotatedCells(piece) {
+      const base = PIECE_DEFS[piece.type];
+      const rot = ((piece.rot % 4) + 4) % 4;
+      const cells = base.map(c => {
+        let x = c.x, y = c.y;
+        for (let i = 0; i < rot; i++) {
+          const nx = -y;
+          const ny = x;
+          x = nx;
+          y = ny;
+        }
+        return { x, y, h: c.h };
+      });
+      // Normalize so min x/y is 0
+      const minX = Math.min(...cells.map(c => c.x));
+      const minY = Math.min(...cells.map(c => c.y));
+      return cells.map(c => ({ x: c.x - minX, y: c.y - minY, h: c.h }));
+    }
+
+    function getHeight(x, y) {
+      if (x < 0 || y < 0 || x >= CONFIG.GRID_SIZE || y >= CONFIG.GRID_SIZE) return -1;
+      return grid[y][x].length;
+    }
+
+    function canPlacePiece(piece, gx, gy) {
+      const cells = getRotatedCells(piece);
+      for (const c of cells) {
+        const tx = gx + c.x;
+        const ty = gy + c.y;
+        if (tx < 0 || ty < 0 || tx >= CONFIG.GRID_SIZE || ty >= CONFIG.GRID_SIZE) return false;
+        if (tx === cat.x && ty === cat.y) return false; // cannot land on cat's own column
+      }
+      return true;
+    }
+
+    function hasAnyLegalMove(piece) {
+      for (let rot = 0; rot < 4; rot++) {
+        const test = { type: piece.type, rot };
+        for (let y = 0; y < CONFIG.GRID_SIZE; y++) {
+          for (let x = 0; x < CONFIG.GRID_SIZE; x++) {
+            if (canPlacePiece(test, x, y)) return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    // Deterministic cat rule:
+    // Adjacent (8 dirs) whose top is EXACTLY 1 higher than cat's current top.
+    // Choose highest (all are equal height here), then closest to center.
+    function getNextCatMove() {
+      const curH = getHeight(cat.x, cat.y);
+      const center = (CONFIG.GRID_SIZE - 1) / 2;
+      let best = null;
+      let bestDist = Infinity;
+
+      for (const d of DIRS_8) {
+        const nx = cat.x + d.dx;
+        const ny = cat.y + d.dy;
+        const nh = getHeight(nx, ny);
+        if (nh === curH + 1) {
+          const dist = Math.hypot(nx - center, ny - center);
+          if (dist < bestDist - 0.0001) {
+            bestDist = dist;
+            best = { x: nx, y: ny, h: nh };
+          }
+        }
+      }
+      return best; // null means cat stays
+    }
+
+    function showToast(text) {
+      uiToast.textContent = text;
+      uiToast.classList.add('show');
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => uiToast.classList.remove('show'), 1200);
+    }
+
+    function updateHUD() {
+      const curH = getHeight(cat.x, cat.y);
+      uiScore.textContent = score;
+      uiHeight.textContent = curH;
+      uiBest.textContent = Math.max(bestScore, score);
+      const left = CONFIG.WATER_EVERY - (placements % CONFIG.WATER_EVERY);
+      uiWater.textContent = `WATER ${waterLevel} · ${left}`;
+      btnLift.textContent = `LIFT ×${liftLeft}`;
+      btnLift.disabled = liftLeft <= 0 || gameOver || inputLocked;
+      btnHold.textContent = holdSlot ? 'SWAP' : 'HOLD';
+      btnHold.disabled = gameOver || inputLocked;
+      btnRotate.disabled = gameOver || inputLocked;
+      if (firstDropDone) uiHint.classList.add('hidden');
+    }
+
+    function saveBest() {
+      const h = getHeight(cat.x, cat.y);
+      if (score > bestScore) {
+        bestScore = score;
+        localStorage.setItem('boxfort_best_score', String(bestScore));
+      }
+      if (h > bestHeight) {
+        bestHeight = h;
+        localStorage.setItem('boxfort_best_height', String(bestHeight));
       }
     }
-  })(spec.start, 0, 0);
-  return best;
-}
 
-// Make one floor puzzle. It walks a hidden solution that uses every card,
-// adds decoy boxes and specials, then the solver checks it: it must be
-// solvable, and not with fewer than (cards - 1) cards, so no freebies.
-function genFloor(n, start){
-  const R = floorRules(n);
-  let fallback = null;
-  for (let attempt = 0; attempt < 1200; attempt++){
-    const minLen = attempt < 600 ? Math.max(2, R.cards - 1) : 1;
-    const cards = [];
-    for (let i = 0; i < R.cards; i++) cards.push(pickWeighted(R.deck));
-    const used = new Set([k2(start.x,start.y)]);
-    let p = { x:start.x, y:start.y }, ok = true;
-    for (const i of shuffleArr(cards.map((c,i) => i))){
-      const opts = CARDS[cards[i]].offs.map(([dx,dy]) => ({ x:p.x+dx, y:p.y+dy })).filter(q => inBounds(q.x,q.y) && !used.has(k2(q.x,q.y)));
-      if (!opts.length){ ok = false; break; }
-      p = opts[(rand()*opts.length)|0];
-      used.add(k2(p.x,p.y));
-    }
-    if (!ok) continue;
-    const exit = { x:p.x, y:p.y };
-    const types = new Map();
-    for (const k of used) types.set(k, 'normal');
-    types.set(k2(exit.x,exit.y), 'exit');
-    const empty = [];
-    for (let y=0;y<ROWS;y++) for (let x=0;x<COLS;x++) if (!types.has(k2(x,y))) empty.push(k2(x,y));
-    shuffleArr(empty).slice(0, R.decoys).forEach(k => types.set(k, 'normal'));
-    const cand = shuffleArr([...types.keys()].filter(k => k !== k2(start.x,start.y) && types.get(k) === 'normal'));
-    let ci = 0;
-    for (let i = 0; i < R.ice && ci < cand.length; i++) types.set(cand[ci++], 'ice');
-    for (let i = 0; i < R.spring && ci < cand.length; i++) types.set(cand[ci++], 'spring');
-    const spec = { n, cards, types, start:{ x:start.x, y:start.y }, exit };
-    const best = solve(spec);
-    if (best === null) continue;
-    if (!fallback) fallback = spec;
-    if (best < minLen) continue;
-    spec.min = best;
-    const fishC = shuffleArr([...types.keys()].filter(k => types.get(k) === 'normal' && k !== k2(start.x,start.y)));
-    spec.fish = new Set(fishC.slice(0, R.fish));
-    return spec;
-  }
-  fallback.fish = new Set();
-  return fallback;
-}
-
-/* =====================================================================
-   Game state
-   ===================================================================== */
-let floors = null, cur = 1;          // floors[n] = one floor; cur = the floor you're on
-let cat, catR, selected, hearts, score, over, stuck, anim, busy, hover, downTarget;
-let falling, parts, pops, camZ, viewF = 1, time = 0;
-let best = +(load('best') || 0), bestFloor = +(load('bestFloor') || 0);
-let hintSeen = load('hintSeen') === '1';
-
-function makeBox(x, y, f, type, fish){
-  const b = { x, y, f, type, fish:!!fish, tint:(rand()-0.5)*0.1, seed:rand(), wob:0, flash:0, dropT:1, dropFrom:0 };
-  b.c = makeCols(type, b.tint);
-  return b;
-}
-function makeCols(type, tint){
-  const p = BOX_PAL[type], f = 1 + tint;
-  return { top:shade(p.top,f), left:shade(p.left,f), right:shade(p.right,f), tape:shade(p.tape,f), tapeSide:shade(p.tapeSide,f), edge:p.edge,
-    topHi:shade(p.top,f*1.07), topLo:shade(p.top,f*0.93),
-    leftHi:shade(p.left,f*1.06), leftLo:shade(p.left,f*0.74),
-    rightHi:shade(p.right,f*1.05), rightLo:shade(p.right,f*0.7) };
-}
-
-// Put a floor's boxes in place (all of them, or only the missing ones), dropping in from above.
-function placeBoxes(F, onlyMissing){
-  if (!onlyMissing) F.boxes = new Map();
-  let i = 0;
-  for (const [k,type] of F.spec.types){
-    if (F.boxes.has(k)) continue;
-    const [x,y] = k.split(',').map(Number);
-    const b = makeBox(x, y, F.n, type, F.spec.fish.has(k));
-    b.dropT = -0.05*i++ - rand()*0.08; b.dropFrom = 2.5;
-    F.boxes.set(k, b);
-  }
-}
-function buildFloor(n, spec){
-  const F = { n, spec, cards:spec.cards, spent:spec.cards.map(() => false), boxes:new Map(), undoUsed:false, snap:null, retried:false, bonus:0 };
-  placeBoxes(F, false);
-  return F;
-}
-// The solid base under floor 1 (just scenery).
-function baseFloor(){
-  const F = { n:0, boxes:new Map(), cards:[], spent:[], spec:{ types:new Map(), fish:new Set() } };
-  for (let y=0;y<ROWS;y++) for (let x=0;x<COLS;x++) F.boxes.set(k2(x,y), makeBox(x,y,0,'normal'));
-  return F;
-}
-
-function newGame(){
-  floors = {};
-  floors[0] = baseFloor();
-  cur = 1;
-  const sx = Math.floor(COLS/2), sy = Math.floor(ROWS/2);
-  floors[1] = buildFloor(1, genFloor(1, { x:sx, y:sy }));
-  for (const b of floors[1].boxes.values()) { b.dropT = 1; b.dropFrom = 0; }
-  cat = { x:sx, y:sy, f:1 };
-  catR = { X:sx+0.5, Y:sy+0.5, Z:2, face:1, dir:[0,1], sq:0, blinkT:2, blink:0, tailT:2.5, flick:0, stretch:0 };
-  hearts = HEARTS; score = 0; over = false; stuck = false; anim = null; busy = false;
-  selected = -1; hover = null; downTarget = null; falling = []; parts = []; pops = [];
-  camZ = 2; viewF = 1;
-  $('#over').classList.add('hide');
-  if (!hintSeen) $('#hint').classList.remove('gone');
-  sizeCards(); resize();
-  renderHand(true);
-  updateHUD();
-}
-
-/* =====================================================================
-   Playing a card
-   ===================================================================== */
-const F = () => floors[cur];
-const typeNow = (x,y) => { const b = F().boxes.get(k2(x,y)); return b ? b.type : undefined; };
-
-function targetsFor(i){
-  const fl = F();
-  if (i < 0 || fl.spent[i]) return [];
-  const out = [];
-  for (const [dx,dy] of CARDS[fl.cards[i]].offs){
-    const x = cat.x+dx, y = cat.y+dy;
-    if (!inBounds(x,y) || !typeNow(x,y)) continue;
-    const stops = chain(typeNow, cat, dx, dy);
-    const fin = stops[stops.length-1];
-    out.push({ x, y, dx, dy, stops, fin, exit: typeNow(fin.x, fin.y) === 'exit' });
-  }
-  return out;
-}
-const anyMove = () => F().cards.some((c,i) => targetsFor(i).length > 0);
-function targetsNow(){ return (selected >= 0 && !anim && !busy && !over) ? targetsFor(selected) : []; }
-
-function snapshot(){
-  const fl = F();
-  return {
-    boxes: [...fl.boxes.values()].map(b => ({ x:b.x, y:b.y, type:b.type, fish:b.fish })),
-    cat: { ...cat }, spent: [...fl.spent], bonus: fl.bonus, score,
-  };
-}
-
-function commit(t){
-  if (anim || busy || over || selected < 0) return;
-  const fl = F();
-  fl.snap = snapshot();
-  fl.spent[selected] = true;
-  const seq = [];
-  let prev = { x:cat.x, y:cat.y };
-  t.stops.forEach((s, i) => {
-    seq.push({ kind: i === 0 ? 'jump' : s.kind, from:{ x:prev.x, y:prev.y, f:cur }, to:{ x:s.x, y:s.y, f:cur }, leave:k2(prev.x,prev.y) });
-    prev = s;
-  });
-  selected = -1; hover = null;
-  renderHand();
-  anim = { seq, i:0, t:0, done: () => finishMove() };
-  beginSeg(seq[0]);
-}
-
-// Remove a box and let it tumble into the fog.
-function dropBox(fl, k){
-  const b = fl.boxes.get(k);
-  if (!b) return;
-  fl.boxes.delete(k);
-  falling.push({ b, dz:0, vz:1.5, rot:0, vr:(rand()-0.5)*4, a:1, delay:0.05 });
-}
-
-function beginSeg(s){
-  // every box drops the moment the cat leaves it (the ladder box stays)
-  if (s.leave){
-    const fl = floors[s.from.f];
-    const b = fl && fl.boxes.get(s.leave);
-    if (b && b.type !== 'exit'){ dropBox(fl, s.leave); SFX.crumble(); }
-  }
-  const dist = Math.hypot(s.to.x - s.from.x, s.to.y - s.from.y);
-  s.dist = dist;
-  s.dur = s.kind === 'lift' ? DROP_DUR : s.kind === 'slide' ? SLIDE_TIME : s.kind === 'bounce' ? BOUNCE_TIME : JUMP_TIME + 0.05*dist;
-  if (s.kind === 'bounce') SFX.spring(); else if (s.kind === 'slide') SFX.slide(); else SFX.hop();
-  // turn the cat toward the jump (along the bigger of the two directions)
-  const ddx = s.to.x - s.from.x, ddy = s.to.y - s.from.y;
-  if (ddx || ddy) catR.dir = Math.abs(ddx) >= Math.abs(ddy) ? [Math.sign(ddx), 0] : [0, Math.sign(ddy)];
-}
-
-function stepAnim(dt){
-  const s = anim.seq[anim.i];
-  anim.t += dt / s.dur;
-  const t = Math.min(1, anim.t);
-  const x0 = s.from.x+0.5, y0 = s.from.y+0.5, z0 = s.from.f+1;
-  const x1 = s.to.x+0.5,   y1 = s.to.y+0.5,   z1 = s.to.f+1;
-  if (s.kind === 'lift'){
-    const e = easeOut(t);
-    catR.X = x1; catR.Y = y1; catR.Z = lerp(z0, z1, e); catR.stretch = 0;
-  } else if (s.kind === 'slide'){
-    const e = 1 - (1-t)*(1-t);
-    catR.X = lerp(x0,x1,e); catR.Y = lerp(y0,y1,e); catR.Z = z0; catR.stretch = 0;
-  } else {
-    const zc = Math.max(z0,z1) + (s.kind === 'bounce' ? 1.3 : 0.8 + 0.15*s.dist);
-    catR.X = lerp(x0,x1,t); catR.Y = lerp(y0,y1,t);
-    catR.Z = (1-t)*(1-t)*z0 + 2*t*(1-t)*zc + t*t*z1;
-    catR.stretch = Math.sin(Math.PI*t);
-  }
-  if (anim.t >= 1){
-    catR.stretch = 0; catR.sq = 1;
-    dust(s.to); SFX.land();
-    // fish get collected on any box you touch
-    const fl = floors[s.to.f];
-    const b = fl && fl.boxes.get(k2(s.to.x,s.to.y));
-    if (b && b.fish){ b.fish = false; fl.bonus += POINTS.fish; score += POINTS.fish; popup('+40 fish'); sparkle(s.to); SFX.fish(); updateHUD(); }
-    if (b && b.type === 'spring') b.flash = 1;
-    anim.i++;
-    if (anim.i < anim.seq.length){ anim.t = 0; beginSeg(anim.seq[anim.i]); }
-    else { const d = anim.done; anim = null; d(); }
-  }
-}
-
-function finishMove(){
-  const last = F().boxes.get(k2(Math.floor(catR.X), Math.floor(catR.Y)));
-  cat = { x:Math.floor(catR.X), y:Math.floor(catR.Y), f:cur };
-  if (!hintSeen){ hintSeen = true; save('hintSeen','1'); $('#hint').classList.add('gone'); }
-  if (last && last.type === 'exit') return clearFloor();
-  checkStuck();
-  renderHand();
-}
-
-function checkStuck(){
-  stuck = !anyMove();
-  if (stuck) SFX.stuck();
-  updateTools();
-}
-
-/* ---------- floor cleared: score, then build the next floor above ---------- */
-function clearFloor(){
-  busy = true; selected = -1; stuck = false;
-  const fl = F();
-  const left = fl.spent.filter(s => !s).length;
-  const perfect = !fl.undoUsed && !fl.retried;
-  let pts = POINTS.clear + left*POINTS.cardLeft + (perfect ? POINTS.perfect : 0);
-  score += pts;
-  popup('+' + POINTS.clear + ' floor');
-  if (left) setTimeout(() => popup('+' + left*POINTS.cardLeft + ' spare'), 250);
-  if (perfect) setTimeout(() => popup('+' + POINTS.perfect + ' clean'), 500);
-  if (cur % HEART_EVERY === 0 && hearts < HEARTS){ hearts++; setTimeout(() => popup('+1 life'), 750); }
-  SFX.clear();
-  if (cur > bestFloor){ bestFloor = cur; save('bestFloor', bestFloor); }
-  updateHUD();
-  renderHand();
-  setTimeout(nextFloor, 700);
-}
-
-function nextFloor(){
-  const from = { x:cat.x, y:cat.y };
-  cur++;
-  floors[cur] = buildFloor(cur, genFloor(cur, from));
-  delete floors[cur - FLOORS_SHOWN_BELOW - 2];
-  sizeCards(); resize();
-  renderHand(true);
-  // let the boxes land, then the cat hops straight up onto the new floor
-  // the first box of the new floor rises out of the ladder box like an elevator, carrying the cat
-  const sb = floors[cur].boxes.get(k2(from.x, from.y));
-  if (sb){ sb.dropT = -0.6; sb.dropFrom = -1; }
-  setTimeout(() => {
-    anim = { seq:[{ kind:'lift', from:{ x:from.x, y:from.y, f:cur-1 }, to:{ x:from.x, y:from.y, f:cur }, leave:null }], i:0, t:0,
-      done: () => { cat = { x:from.x, y:from.y, f:cur }; busy = false; checkStuck(); renderHand(); updateHUD(); } };
-    beginSeg(anim.seq[0]);
-  }, 600);
-}
-
-/* ---------- Undo (one per floor) and Retry (costs a life) ---------- */
-function doUndo(){
-  const fl = F();
-  if (anim || busy || over || fl.undoUsed || !fl.snap) return;
-  ensureAudio();
-  const s = fl.snap;
-  const keep = new Map();
-  for (const d of s.boxes){
-    const k = k2(d.x,d.y);
-    let b = fl.boxes.get(k);
-    if (!b){ b = makeBox(d.x, d.y, fl.n, d.type, d.fish); b.dropT = -0.02; b.dropFrom = 1.5; }
-    b.fish = d.fish;
-    keep.set(k, b);
-  }
-  fl.boxes = keep;
-  cat = { ...s.cat };
-  catR.X = cat.x+0.5; catR.Y = cat.y+0.5; catR.Z = cat.f+1; catR.sq = 1;
-  fl.spent = [...s.spent];
-  score = s.score; fl.bonus = s.bonus;
-  fl.undoUsed = true; fl.snap = null;
-  selected = -1; hover = null;
-  SFX.undo(); dust(cat);
-  checkStuck(); renderHand(); updateHUD();
-}
-
-function doRetry(){
-  if (anim || busy || over) return;
-  ensureAudio();
-  const fl = F();
-  hearts--;
-  updateHUD();
-  if (hearts <= 0) return gameOver('Out of lives');
-  fl.retried = true;
-  score -= fl.bonus; fl.bonus = 0;
-  // put every box back exactly as the floor started (fish too)
-  for (const [k,b] of fl.boxes) b.fish = fl.spec.fish.has(k);
-  placeBoxes(fl, true);
-  fl.spent = fl.cards.map(() => false);
-  fl.undoUsed = false; fl.snap = null;
-  cat = { x:fl.spec.start.x, y:fl.spec.start.y, f:cur };
-  catR.X = cat.x+0.5; catR.Y = cat.y+0.5; catR.Z = cat.f+1; catR.sq = 1;
-  selected = -1; hover = null;
-  dust(cat); SFX.undo();
-  checkStuck(); renderHand(); updateHUD();
-}
-
-function gameOver(why){
-  if (over) return;
-  over = true; selected = -1; hover = null; stuck = false;
-  const isNew = score > best;
-  if (isNew){ best = score; save('best', best); }
-  $('#oWhy').textContent = why;
-  $('#oF').textContent = cur - 1;
-  $('#oS').textContent = score;
-  $('#oB').textContent = best;
-  $('#oNew').textContent = isNew && score > 0 ? 'New best' : '';
-  renderHand(); updateHUD(); updateTools();
-  SFX.over();
-  setTimeout(() => $('#over').classList.remove('hide'), 450);
-}
-
-/* =====================================================================
-   Effects: dust, sparkles, score popups
-   ===================================================================== */
-function dust(p){
-  for (let i=0;i<9;i++){
-    const a = rand()*Math.PI*2;
-    parts.push({ X:p.x+0.5, Y:p.y+0.5, Z:(p.f !== undefined ? p.f : cur)+1, dx:0, dy:0, vx:Math.cos(a)*(30+rand()*40), vy:Math.sin(a)*12 - 18, life:0.45, max:0.45, r:2+rand()*2.5, col:'255,241,214' });
-  }
-}
-function sparkle(p){
-  for (let i=0;i<14;i++){
-    const a = rand()*Math.PI*2;
-    parts.push({ X:p.x+0.5, Y:p.y+0.5, Z:p.f+1, dx:0, dy:0, vx:Math.cos(a)*(50+rand()*60), vy:Math.sin(a)*40 - 60, life:0.7, max:0.7, r:2+rand()*2, col:'255,170,140' });
-  }
-}
-function popup(txt){ pops.push({ txt, X:catR.X, Y:catR.Y, Z:catR.Z + 0.6, t:0 }); }
-
-/* =====================================================================
-   Cards in the DOM
-   ===================================================================== */
-function cardSVG(type){
-  const A = '#e8912c', D = '#dcc6a3', C = '#2f2236';
-  const n = 7, cs = 10, c = 3;
-  const cx = i => i*cs + 5;
-  let s = `<svg viewBox="0 0 70 70">`;
-  const offs = CARDS[type].offs;
-  const isT = (i,j) => offs.some(([dx,dy]) => c+dx === i && c+dy === j);
-  for (let j=0;j<n;j++) for (let i=0;i<n;i++){
-    if (i === c && j === c) continue;
-    if (isT(i,j)) s += `<circle cx="${cx(i)}" cy="${cx(j)}" r="3.6" fill="${A}"/>`;
-    else s += `<circle cx="${cx(i)}" cy="${cx(j)}" r="1.5" fill="${D}"/>`;
-  }
-  s += `<rect x="${cx(c)-4}" y="${cx(c)-4}" width="8" height="8" rx="2" fill="${C}"/>`;
-  const ex = offs.find(([dx,dy]) => dx > 0 && dy <= 0) || offs[0];
-  const pts = [[cx(c), cx(c)]];
-  if (type === 'knight') pts.push([cx(c+ex[0]), cx(c)]);
-  pts.push([cx(c+ex[0]), cx(c+ex[1])]);
-  const [ax,ay] = pts[pts.length-2], [bx,by] = pts[pts.length-1];
-  const ang = Math.atan2(by-ay, bx-ax), L = Math.hypot(bx-ax, by-ay);
-  const ex2 = ax + Math.cos(ang)*(L-6), ey2 = ay + Math.sin(ang)*(L-6);
-  const a0 = Math.atan2(pts[1][1]-pts[0][1], pts[1][0]-pts[0][0]);
-  let d = `M${pts[0][0] + Math.cos(a0)*5} ${pts[0][1] + Math.sin(a0)*5}`;
-  for (let i=1;i<pts.length-1;i++) d += ` L${pts[i][0]} ${pts[i][1]}`;
-  d += ` L${ex2} ${ey2}`;
-  const h1x = ex2 - Math.cos(ang-0.6)*5, h1y = ey2 - Math.sin(ang-0.6)*5;
-  const h2x = ex2 - Math.cos(ang+0.6)*5, h2y = ey2 - Math.sin(ang+0.6)*5;
-  s += `<path d="${d}" fill="none" stroke="${A}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`;
-  s += `<path d="M${h1x} ${h1y} L${ex2} ${ey2} L${h2x} ${h2y}" fill="none" stroke="${A}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`;
-  return s + `</svg>`;
-}
-
-// deal = true animates every card in (new floor or new game)
-function renderHand(deal){
-  const fl = F(), el = $('#hand');
-  let html = '';
-  fl.cards.forEach((type, i) => {
-    if (fl.spent[i]){ html += `<div class="card spent" data-i="${i}"></div>`; return; }
-    const dead = targetsFor(i).length === 0;
-    const cls = ['card', i === selected ? 'sel' : '', dead ? 'dead' : '', deal ? 'deal' : ''].join(' ');
-    html += `<div class="${cls}" data-i="${i}" style="animation-delay:${deal ? i*0.06 : 0}s"><span class="k">${i+1}</span>${cardSVG(type)}<div class="nm">${CARDS[type].name}</div></div>`;
-  });
-  html += `<button id="undo" aria-label="Undo"><span class="gem"></span><span>${fl.undoUsed ? 'USED' : 'UNDO'}</span></button>`;
-  el.innerHTML = html;
-  el.style.opacity = (over || busy) ? '0.4' : '1';
-  updateTools();
-}
-function updateTools(){
-  const fl = F();
-  const u = $('#undo');
-  if (u){
-    u.classList.toggle('used', fl.undoUsed || !fl.snap);
-    u.classList.toggle('urgent', stuck && !fl.undoUsed && !!fl.snap);
-  }
-  $('#retry').classList.toggle('pulse', stuck && !over);
-}
-
-function selectCard(i){
-  const fl = F();
-  if (anim || busy || over || i < 0 || i >= fl.cards.length || fl.spent[i]) return;
-  ensureAudio();
-  selected = selected === i ? -1 : i;
-  hover = null;
-  renderHand();
-  if (selected === i){
-    if (targetsFor(i).length === 0){
-      SFX.dead();
-      const c = $(`#hand .card[data-i="${i}"]`);
-      if (c) c.classList.add('shake');
-    } else SFX.pick();
-  }
-}
-
-$('#hand').addEventListener('click', e => {
-  if (e.target.closest('#undo')) { doUndo(); return; }
-  const c = e.target.closest('.card');
-  if (c) selectCard(+c.dataset.i);
-});
-
-function updateHUD(){
-  $('#hScore').textContent = score;
-  $('#hFloor').textContent = cur;
-  $('#hBest').textContent = Math.max(best, score);
-  let h = '';
-  for (let i=0;i<HEARTS;i++){
-    const on = i < hearts;
-    h += `<svg viewBox="0 0 7 6" shape-rendering="crispEdges"><path fill="${on ? '#ff6b6b' : 'rgba(255,241,214,.22)'}" d="M1 0h2v1h1V0h2v1h1v2H6v1H5v1H4v1H3V5H2V4H1V3H0V1h1z"/></svg>`;
-  }
-  $('#hearts').innerHTML = h;
-}
-
-/* =====================================================================
-   Pointer input on the tower
-   ===================================================================== */
-function pointInPoly(px, py, pts){
-  let inside = false;
-  for (let i=0, j=pts.length-1; i<pts.length; j=i++){
-    const [xi,yi] = pts[i], [xj,yj] = pts[j];
-    if (((yi > py) !== (yj > py)) && (px < (xj-xi)*(py-yi)/(yj-yi) + xi)) inside = !inside;
-  }
-  return inside;
-}
-function pickTarget(px, py){
-  const ts = targetsNow(), f = cur;
-  let bestT = null, bestK = -1e9;
-  for (const t of ts){
-    const c = P(t.x+0.5, t.y+0.5, f+1);
-    const d = [P(t.x,t.y,f+1), P(t.x+1,t.y,f+1), P(t.x+1,t.y+1,f+1), P(t.x,t.y+1,f+1)]
-      .map(([x,y]) => [c[0] + (x-c[0])*1.25, c[1] + (y-c[1])*1.25]);
-    if (pointInPoly(px, py, d) && t.x + t.y > bestK){ bestK = t.x + t.y; bestT = t; }
-  }
-  if (bestT) return bestT;
-  let bd = TW*0.55;
-  for (const t of ts){
-    const c = P(t.x+0.5, t.y+0.5, f+1);
-    const d = Math.hypot(c[0]-px, c[1]-py);
-    if (d < bd){ bd = d; bestT = t; }
-  }
-  return bestT;
-}
-const sameT = (a,b) => a && b && a.x === b.x && a.y === b.y;
-
-canvas.addEventListener('pointermove', e => {
-  if (e.pointerType === 'mouse' || downTarget){
-    hover = pickTarget(e.clientX, e.clientY);
-    canvas.style.cursor = hover ? 'pointer' : 'default';
-  }
-});
-canvas.addEventListener('pointerdown', e => {
-  ensureAudio();
-  downTarget = pickTarget(e.clientX, e.clientY);
-  hover = downTarget;
-});
-canvas.addEventListener('pointerup', e => {
-  const t = pickTarget(e.clientX, e.clientY);
-  if (t && sameT(t, downTarget)) commit(t);
-  downTarget = null;
-  if (e.pointerType !== 'mouse') hover = null;
-});
-canvas.addEventListener('pointercancel', () => { downTarget = null; hover = null; });
-
-window.addEventListener('keydown', e => {
-  if (e.key >= '1' && e.key <= '9') selectCard(+e.key - 1);
-  else if (e.key === 'Escape'){ selected = -1; hover = null; renderHand(); }
-  else if (e.key === 'u' || e.key === 'U') doUndo();
-  else if ((e.key === 'r' || e.key === 'R' || e.key === 'Enter') && over) newGame();
-});
-
-$('#again').addEventListener('click', () => { ensureAudio(); newGame(); });
-$('#retry').addEventListener('click', doRetry);
-$('#giveup').addEventListener('click', () => { ensureAudio(); if (over) newGame(); else if (!anim && !busy) gameOver('Gave up'); });
-$('#mute').addEventListener('click', () => { muted = !muted; save('muted', muted ? '1' : '0'); drawMuteIcon(); ensureAudio(); });
-drawMuteIcon();
-
-/* =====================================================================
-   Background: sky, stars, clouds far below
-   ===================================================================== */
-const stars = Array.from({ length: 46 }, () => ({ x:rand(), y:rand()*0.5, r:rand()*1.3+0.4, p:rand()*6 }));
-const clouds = Array.from({ length: 8 }, () => ({ x:rand(), oy:rand(), s:0.6 + rand()*0.8, sp:0.006 + rand()*0.01 }));
-
-function drawSky(){
-  const g = ctx.createLinearGradient(0, 0, 0, vh);
-  g.addColorStop(0, SKY[0]); g.addColorStop(0.4, SKY[1]); g.addColorStop(0.72, SKY[2]); g.addColorStop(1, SKY[3]);
-  ctx.fillStyle = g; ctx.fillRect(0, 0, vw, vh);
-  for (const s of stars){
-    ctx.globalAlpha = 0.35 + 0.35*Math.sin(time*1.5 + s.p);
-    ctx.fillStyle = '#fff1d6';
-    ctx.fillRect(Math.round(s.x*vw), Math.round(s.y*vh), s.r*1.4, s.r*1.4);
-  }
-  ctx.globalAlpha = 1;
-  const span = vh*0.95;
-  for (const c of clouds){
-    const y = vh*0.3 + ((c.oy*span + camZ*BH*0.3) % span);
-    const x = ((c.x*1.4*vw) % (vw*1.4)) - vw*0.2;
-    drawCloud(x, y, c.s*TW);
-  }
-}
-function drawCloud(x, y, s){
-  const r = (cx, cy, w, h) => { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(cx, cy, w, h, h/2) : ctx.rect(cx, cy, w, h); ctx.fill(); };
-  ctx.fillStyle = 'rgba(255,222,196,0.35)';
-  r(x, y, s*2.2, s*0.45);
-  r(x + s*0.35, y - s*0.25, s*1.1, s*0.5);
-  r(x + s*1.0, y - s*0.15, s*0.9, s*0.4);
-  ctx.fillStyle = 'rgba(255,240,225,0.25)';
-  r(x + s*0.5, y - s*0.2, s*0.6, s*0.18);
-}
-
-/* =====================================================================
-   Box drawing
-   ===================================================================== */
-function poly(pts, fill){
-  ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
-  for (let i=1;i<pts.length;i++) ctx.lineTo(pts[i][0], pts[i][1]);
-  ctx.closePath(); ctx.fillStyle = fill; ctx.fill();
-}
-function grad(y0, y1, a, b){
-  const g = ctx.createLinearGradient(0, y0, 0, y1);
-  g.addColorStop(0, a); g.addColorStop(1, b);
-  return g;
-}
-
-/* ---------- tiny cubes (voxels) for the cat, fish and ladder ---------- */
-// Draw one cube with its corner at world (x,y,z), size s across and h tall.
-function cube(x, y, z, s, h, col){
-  const T0 = P(x,y,z+h), T1 = P(x+s,y,z+h), T2 = P(x+s,y+s,z+h), T3 = P(x,y+s,z+h);
-  const B1 = P(x+s,y,z), B2 = P(x+s,y+s,z), B3 = P(x,y+s,z);
-  const face = (pts, c) => { poly(pts, c); ctx.strokeStyle = c; ctx.lineWidth = 0.6; ctx.stroke(); };
-  face([T3,T2,B2,B3], col.left);
-  face([T2,T1,B1,B2], col.right);
-  face([T0,T1,T2,T3], col.top);
-}
-// Draw a voxel model. vox = [forward, side, up, colourKey]. The model faces direction F.
-function drawVox(vox, X, Y, Z, F, s, h){
-  const S = [-F[1], F[0]];
-  const list = vox.map(([a,b,z,c]) => ({
-    x: X + (a*F[0] + b*S[0])*s - s/2,
-    y: Y + (a*F[1] + b*S[1])*s - s/2,
-    z: Z + z*h, c
-  }));
-  list.sort((p,q) => (p.x+p.y+p.z) - (q.x+q.y+q.z));
-  for (const v of list) cube(v.x, v.y, v.z, s, h, VOX[v.c]);
-}
-const DIRS = [[1,0],[0,1],[-1,0],[0,-1]];
-
-// Fish: spins slowly so it reads as a pickup.
-const FISH_VOX = [[-1,0,1,'f'],[0,0,1,'f'],[1,0,1,'f'],[-1,0,2,'f'],[0,0,2,'f'],[1,0,2,'d'],[2,0,1,'f'],
-  [-2,0,1,'g'],[-3,0,0,'g'],[-3,0,3,'g'],[-2,0,2,'g'],[0,0,3,'g']];
-// Ladder: two rails and three rungs, pointing up to the next floor.
-const LADDER_VOX = (() => { const v = [];
-  for (let z=0; z<10; z++){ v.push([0,-2,z,'L']); v.push([0,2,z,'L']); }
-  for (const z of [2,5,8]) for (let b=-1; b<=1; b++) v.push([0,b,z,'L']);
-  return v; })();
-
-function strokeLine(pts, col, w){
-  ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
-  for (let i=1;i<pts.length;i++) ctx.lineTo(pts[i][0], pts[i][1]);
-  ctx.strokeStyle = col; ctx.lineWidth = w; ctx.stroke();
-}
-
-// Draw box b with its corner at world (X0,Y0,Z0). dim darkens finished floors below you.
-function drawBox(b, X0, Y0, Z0, alpha, dim){
-  const c = b.c;
-  const p = (x,y,z) => P(X0+x, Y0+y, Z0+z);
-  const T0 = p(0,0,1), T1 = p(1,0,1), T2 = p(1,1,1), T3 = p(0,1,1);
-  const B1 = p(1,0,0), B2 = p(1,1,0), B3 = p(0,1,0);
-  ctx.globalAlpha = alpha;
-  // sides fade darker toward the bottom (soft ambient shadow), top catches light at the back
-  poly([T3,T2,B2,B3], grad(T2[1], B2[1], c.leftHi, c.leftLo));
-  poly([T2,T1,B1,B2], grad(T2[1], B2[1], c.rightHi, c.rightLo));
-  const tg = ctx.createLinearGradient(T0[0], T0[1], T2[0], T2[1]);
-  tg.addColorStop(0, c.topHi); tg.addColorStop(1, c.topLo);
-  poly([T0,T1,T2,T3], tg);
-
-  if (b.type === 'ice'){
-    ctx.globalAlpha = alpha*0.55;
-    poly([p(.12,1,.85), p(.28,1,.95), p(.72,1,.2), p(.56,1,.1)], '#ffffff');
-    poly([p(.15,.2,1), p(.3,.12,1), p(.75,.55,1), p(.6,.63,1)], '#ffffff');
-    ctx.globalAlpha = alpha;
-  } else {
-    poly([p(0,.42,1), p(1,.42,1), p(1,.58,1), p(0,.58,1)], c.tape);
-    poly([p(1,.42,1), p(1,.58,1), p(1,.58,.58), p(1,.42,.58)], c.tapeSide);
-    ctx.globalAlpha = alpha*0.3;
-    strokeLine([p(.5,0,1), p(.5,.42,1)], c.edge, 1);
-    strokeLine([p(.5,.58,1), p(.5,1,1)], c.edge, 1);
-    ctx.globalAlpha = alpha;
-  }
-
-  // outline and a soft cream highlight on the top front edges
-  ctx.globalAlpha = alpha*0.4;
-  ctx.beginPath(); ctx.moveTo(T0[0],T0[1]); ctx.lineTo(T1[0],T1[1]); ctx.lineTo(B1[0],B1[1]); ctx.lineTo(B2[0],B2[1]); ctx.lineTo(B3[0],B3[1]); ctx.lineTo(T3[0],T3[1]); ctx.closePath();
-  ctx.strokeStyle = c.edge; ctx.lineWidth = 1; ctx.stroke();
-  ctx.globalAlpha = alpha*0.45;
-  strokeLine([T3, T2, T1], '#fff1d6', 1);
-
-  // finished floors below get a dusky overlay so holes read clearly
-  if (dim > 0){
-    ctx.globalAlpha = alpha*dim;
-    ctx.beginPath(); ctx.moveTo(T0[0],T0[1]); ctx.lineTo(T1[0],T1[1]); ctx.lineTo(B1[0],B1[1]); ctx.lineTo(B2[0],B2[1]); ctx.lineTo(B3[0],B3[1]); ctx.lineTo(T3[0],T3[1]); ctx.closePath();
-    ctx.fillStyle = '#1a1030'; ctx.fill();
-    ctx.globalAlpha = 1;
-    return;
-  }
-  ctx.globalAlpha = alpha;
-
-  if (b.type === 'exit'){
-    // glowing top and a little ladder pointing up to the next floor
-    ctx.globalAlpha = alpha*(0.25 + 0.2*Math.sin(time*4));
-    poly([T0,T1,T2,T3], '#fff1d6');
-    ctx.globalAlpha = alpha;
-    drawVox(LADDER_VOX, X0 + 0.5, Y0 + 0.5, Z0 + 1, [1,0], 0.075, 0.1);
-  }
-
-  if (b.type === 'spring'){
-    const [cx,cy] = p(.5,.5,1);
-    const ext = 1 + b.flash*1.2;
-    ctx.lineWidth = Math.max(2, TW/26);
-    ctx.strokeStyle = '#5d5f73';
-    for (let i=0;i<4;i++){ ctx.beginPath(); ctx.ellipse(cx, cy - i*TW*0.055*ext, TW*0.16, TW*0.065, 0, 0, Math.PI*2); ctx.stroke(); }
-    ctx.fillStyle = AMBER;
-    ctx.beginPath(); ctx.ellipse(cx, cy - 4*TW*0.055*ext, TW*0.17, TW*0.07, 0, 0, Math.PI*2); ctx.fill();
-    ctx.strokeStyle = '#b8742a'; ctx.lineWidth = 1; ctx.stroke();
-  }
-
-  if (b.fish){
-    // tiny pixel fish bobbing on top
-    const bob = 0.12 + 0.05*Math.sin(time*3 + b.seed*6);
-    const [sx,sy] = p(.5,.5,1);
-    ctx.fillStyle = 'rgba(40,18,30,.25)';                     // little shadow under the floating fish
-    ctx.beginPath(); ctx.ellipse(sx, sy, TW*0.13, TW*0.05, 0, 0, Math.PI*2); ctx.fill();
-    drawVox(FISH_VOX, X0 + 0.5, Y0 + 0.5, Z0 + 1 + bob, DIRS[Math.floor(time*1.2 + b.seed*4) % 4], 0.075, 0.075);
-  }
-  ctx.globalAlpha = 1;
-}
-
-/* =====================================================================
-   The cat: tiny pixel sprite, facing right (flipped when needed)
-   ===================================================================== */
-// The cat as little cubes. Each entry: [forward, side, up, colour].
-// forward = toward its nose, side = left/right, up = height. Change cubes to restyle the cat.
-function catModel(blink, flick){
-  const v = [];
-  const add = (a,b,z,c) => v.push([a,b,z,c]);
-  for (const a of [-1,1]) for (const b of [-1,1]) add(a,b,0,'k');                              // legs
-  for (let a=-1;a<=1;a++) for (let b=-1;b<=1;b++) for (let z=1;z<=2;z++) add(a,b,z,'k');      // body
-  for (let b=-1;b<=1;b++) add(2,b,2,'s');                                                      // scarf collar
-  add(3,0,2,'s'); add(3,1,1,'s');                                                              // scarf knot + loose end
-  for (let a=2;a<=3;a++) for (let b=-1;b<=1;b++) for (let z=3;z<=4;z++){                       // head
-    let c = 'k';
-    if (a === 3 && z === 4 && b !== 0) c = blink ? 'k' : 'e';                                  // eyes
-    if (a === 3 && z === 3 && b === 0) c = 'n';                                                // nose
-    add(a,b,z,c);
-  }
-  add(2,-1,5,'k'); add(2,1,5,'k');                                                             // ears
-  if (!flick){ add(-2,0,2,'k'); add(-3,0,3,'k'); add(-3,0,4,'k'); }                            // tail up
-  else       { add(-2,0,2,'k'); add(-3,0,3,'k'); add(-3,1,4,'k'); add(-3,1,5,'k'); }           // tail flick
-  return v;
-}
-
-function catBounds(){
-  const [fx,fy] = P(catR.X, catR.Y, catR.Z);
-  return [fx - TW*0.32, fy - BH*0.85, fx + TW*0.32, fy + TH*0.3];
-}
-
-// Height of whatever box is under the cat (for its shadow).
-function groundUnder(X, Y){
-  const x = Math.floor(X), y = Math.floor(Y);
-  for (let n = cur; n >= cur - FLOORS_SHOWN_BELOW - 1; n--){
-    const fl = floors[n];
-    if (fl && fl.boxes.has(k2(x,y)) && n + 1 <= catR.Z + 0.05) return n + 1;
-  }
-  return null;
-}
-
-function drawCat(){
-  // shadow on the box below; smaller and lighter the higher the cat is
-  const gz = groundUnder(catR.X, catR.Y);
-  if (gz !== null){
-    const k = clamp(1 - (catR.Z - gz)*0.35, 0.3, 1);
-    const [sx,sy] = P(catR.X, catR.Y, gz);
-    ctx.fillStyle = `rgba(30,14,24,${0.32*k})`;
-    ctx.beginPath(); ctx.ellipse(sx, sy, TW*0.2*k, TW*0.08*k, 0, 0, Math.PI*2); ctx.fill();
-  }
-  let sx = 1, sz = 1;
-  sz *= 1 + 0.2*catR.stretch; sx *= 1 - 0.12*catR.stretch;
-  sz *= 1 - 0.3*catR.sq;      sx *= 1 + 0.2*catR.sq;
-  drawVox(catModel(catR.blink > 0, catR.flick > 0), catR.X, catR.Y, catR.Z, catR.dir, CAT_VOXEL*sx, CAT_VOXEL*CAT_VOXEL_TALL*sz);
-}
-
-/* =====================================================================
-   Frame: update + draw
-   ===================================================================== */
-function update(dt){
-  time += dt;
-  if (anim) stepAnim(dt);
-  else {
-    catR.blinkT -= dt;
-    if (catR.blinkT <= 0){ catR.blink = 0.13; catR.blinkT = 2 + rand()*3; }
-    catR.tailT -= dt;
-    if (catR.tailT <= 0){ catR.flick = 0.32; catR.tailT = 1.8 + rand()*2.5; }
-  }
-  catR.blink = Math.max(0, catR.blink - dt);
-  catR.flick = Math.max(0, catR.flick - dt);
-  catR.sq = Math.max(0, catR.sq - dt*5);
-
-  camZ += (catR.Z - camZ) * (1 - Math.exp(-dt*4));
-  viewF += (cat.f - viewF) * (1 - Math.exp(-dt*5));
-
-  for (const n in floors){
-    for (const b of floors[n].boxes.values()){
-      if (b.wob > 0) b.wob = Math.max(0, b.wob - dt*1.4);
-      if (b.flash > 0) b.flash = Math.max(0, b.flash - dt*3);
-      if (b.dropT < 1) b.dropT += dt;
-    }
-  }
-  for (const f of falling){
-    if (f.delay > 0){ f.delay -= dt; continue; }
-    f.vz -= 16*dt; f.dz += f.vz*dt; f.rot += f.vr*dt; f.a -= dt*0.85;
-  }
-  falling = falling.filter(f => f.a > 0);
-  for (const p of parts){ p.life -= dt; p.dx += p.vx*dt; p.dy += p.vy*dt; p.vy += 90*dt; p.vx *= 0.92; }
-  parts = parts.filter(p => p.life > 0);
-  for (const p of pops) p.t += dt;
-  pops = pops.filter(p => p.t < 1.2);
-  for (const c of clouds){ c.x += c.sp*dt; if (c.x > 1) c.x -= 1; }
-}
-
-const DROP_DUR = 0.35;
-const easeOut = t => 1 - Math.pow(1 - t, 3);
-
-function draw(){
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const handH = cardW*1.36 + 40;
-  const anchorY = (vh - handH)*0.62 + 20;
-  ox = Math.round(vw/2*dpr)/dpr;
-  oy = Math.round((anchorY - (COLS/2 + ROWS/2)*TH*0.5 + camZ*BH)*dpr)/dpr;
-
-  drawSky();
-
-  // paint the cat onto its own layer
-  catCtx.setTransform(1, 0, 0, 1, 0, 0);
-  catCtx.clearRect(0, 0, catLayer.width, catLayer.height);
-  catCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx = catCtx; drawCat(); ctx = mainCtx;
-  const stampCat = a => { ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.globalAlpha = a; ctx.drawImage(catLayer, 0, 0); ctx.restore(); };
-
-  // gather boxes on visible floors, back to front
-  const list = [];
-  for (const n in floors){
-    if (+n < cur - FLOORS_SHOWN_BELOW) continue;
-    for (const b of floors[n].boxes.values()) if (b.dropT >= 0) list.push(b);
-  }
-  list.sort((a,b) => (a.x+a.y+a.f) - (b.x+b.y+b.f) || a.f - b.f);
-  const catKey = catR.X + catR.Y + catR.Z;
-  const cb = catBounds();
-  const cw = cb[2]-cb[0], ch = cb[3]-cb[1];
-  const inner = [cb[0]+cw*0.15, cb[1]+ch*0.2, cb[2]-cw*0.15, cb[3]-ch*0.1];
-  let catDrawn = false, catHidden = false;
-
-  for (const b of list){
-    const k = b.x + b.y + b.f + 1.5;
-    if (!catDrawn && k > catKey){ stampCat(1); catDrawn = true; }
-    const d = viewF - b.f;
-    const dim = d <= 0 ? 0 : clamp(0.2 + 0.1*d, 0, 0.62) * clamp(d, 0, 1);
-    let a = 1;
-    if (catDrawn){
-      const [tx,ty] = P(b.x+0.5, b.y+0.5, b.f+1);
-      const bb = [tx - TW/2, ty - TH/2, tx + TW/2, ty + TH/2 + BH];
-      if (bb[0] < inner[2] && bb[2] > inner[0] && bb[1] < inner[3] && bb[3] > inner[1]) { a = 0.55; catHidden = true; }
-    }
-    const zoff = b.dropT < DROP_DUR ? b.dropFrom*(1 - easeOut(clamp(b.dropT/DROP_DUR, 0, 1))) : 0;
-    const wx = b.wob > 0 ? Math.sin(time*48)*0.045*b.wob : 0;
-    drawBox(b, b.x + wx, b.y, b.f + zoff, a, dim);
-  }
-  if (!catDrawn) stampCat(1);
-  if (catHidden) stampCat(0.45);
-
-  for (const f of falling){
-    if (f.delay > 0) continue;
-    const [cx,cy] = P(f.b.x+0.5, f.b.y+0.5, f.b.f + 0.5 + f.dz);
-    ctx.save();
-    ctx.translate(cx, cy); ctx.rotate(f.rot); ctx.translate(-cx, -cy);
-    drawBox(f.b, f.b.x, f.b.y, f.b.f + f.dz, Math.max(0, f.a), 0);
-    ctx.restore();
-  }
-
-  drawFog();
-  drawTargets();
-
-  for (const p of parts){
-    const [x,y] = P(p.X, p.Y, p.Z);
-    ctx.fillStyle = `rgba(${p.col},${(p.life/p.max)*0.85})`;
-    const r = p.r*(0.6 + 0.4*p.life/p.max);
-    ctx.fillRect(Math.round(x + p.dx - r/2), Math.round(y + p.dy - r/2), r, r);
-  }
-  ctx.textAlign = 'center';
-  ctx.font = `800 ${Math.round(clamp(TW*0.22, 12, 20))}px ui-rounded, system-ui, sans-serif`;
-  for (const p of pops){
-    const [x,y] = P(p.X, p.Y, p.Z);
-    const a = p.t < 0.9 ? 1 : 1 - (p.t-0.9)/0.3;
-    ctx.globalAlpha = Math.max(0, a);
-    ctx.fillStyle = '#3a2210'; ctx.fillText(p.txt, x+1, y - p.t*46 + 1);
-    ctx.fillStyle = '#ffe0a6'; ctx.fillText(p.txt, x, y - p.t*46);
-  }
-  ctx.globalAlpha = 1;
-}
-
-// Soft fog far below: just scenery now, it hides the bottom of the tower.
-function drawFog(){
-  const [, cy] = P(COLS/2, ROWS/2, camZ - FLOORS_SHOWN_BELOW + 0.5);
-  const fy = cy + TH;
-  const top = fy - BH*2.4;
-  if (top > vh) return;
-  const g = ctx.createLinearGradient(0, top, 0, fy + BH*3);
-  g.addColorStop(0, `rgba(${FOG},0)`);
-  g.addColorStop(0.45, `rgba(${FOG},0.72)`);
-  g.addColorStop(1, `rgba(${FOG},0.96)`);
-  ctx.fillStyle = g;
-  ctx.fillRect(0, top, vw, Math.max(0, vh - top));
-}
-
-// Highlights for the selected card. Tap target = where the card lands.
-// If ice or a spring will carry you further, a dashed outline marks where you end up.
-function drawTargets(){
-  const ts = targetsNow();
-  if (!ts.length) return;
-  const f = cur, pulse = 0.5 + 0.5*Math.sin(time*5);
-  const top = (x,y) => [P(x,y,f+1), P(x+1,y,f+1), P(x+1,y+1,f+1), P(x,y+1,f+1)];
-  for (const t of ts){
-    const hot = sameT(t, hover);
-    const d = top(t.x, t.y);
-    poly(d, `rgba(255,179,71,${hot ? 0.5 : 0.2 + 0.14*pulse})`);
-    ctx.beginPath(); ctx.moveTo(d[0][0], d[0][1]); for (let i=1;i<4;i++) ctx.lineTo(d[i][0], d[i][1]); ctx.closePath();
-    ctx.strokeStyle = t.exit && t.stops.length === 1 ? '#fff1d6' : AMBER;
-    ctx.lineWidth = hot ? 3.5 : 2.5; ctx.stroke();
-    if (t.stops.length > 1){
-      const e = top(t.fin.x, t.fin.y);
-      ctx.beginPath(); ctx.moveTo(e[0][0], e[0][1]); for (let i=1;i<4;i++) ctx.lineTo(e[i][0], e[i][1]); ctx.closePath();
-      ctx.setLineDash([4,4]); ctx.strokeStyle = t.exit ? '#fff1d6' : 'rgba(255,200,140,.85)'; ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([]);
-    }
-  }
-  if (hover){
-    // dotted arc through every stop (jump, then any slide or bounce)
-    ctx.beginPath();
-    let px = catR.X, py = catR.Y;
-    const z = f + 1;
-    hover.stops.forEach((s, si) => {
-      const x1 = s.x+0.5, y1 = s.y+0.5;
-      const dist = Math.hypot(x1-px, y1-py);
-      const zc = s.kind === 'slide' ? z : z + (s.kind === 'bounce' ? 1.3 : 0.8 + 0.15*dist);
-      for (let i = 0; i <= 18; i++){
-        const t = i/18;
-        const [sx,sy] = P(lerp(px,x1,t), lerp(py,y1,t), (1-t)*(1-t)*z + 2*t*(1-t)*zc + t*t*z);
-        const lift = PIX*4*(si === 0 ? (1-t) : 0);
-        if (si === 0 && i === 0) ctx.moveTo(sx, sy - lift); else ctx.lineTo(sx, sy - lift);
+    // =========================================================================
+    //  GAME INIT & TURN FLOW
+    // =========================================================================
+    function initGame() {
+      grid = [];
+      for (let y = 0; y < CONFIG.GRID_SIZE; y++) {
+        const row = [];
+        for (let x = 0; x < CONFIG.GRID_SIZE; x++) {
+          row.push([]);
+        }
+        grid.push(row);
       }
-      px = x1; py = y1;
+      // Start with a cozy little 1-box fort under the cat in the center
+      grid[2][2].push({ colorIdx: 0, soggyTurns: 0, sag: 0, dropOffset: 0, squash: 0 });
+      // A couple of starter boxes around to invite immediate play
+      grid[1][2].push({ colorIdx: 1, soggyTurns: 0, sag: 0, dropOffset: 0, squash: 0 });
+      grid[2][3].push({ colorIdx: 2, soggyTurns: 0, sag: 0, dropOffset: 0, squash: 0 });
+
+      cat = {
+        x: 2, y: 2,
+        visualX: 2, visualY: 2, visualZ: 1,
+        hopT: 0, hopping: false,
+        fromX: 2, fromY: 2, fromZ: 1,
+        toX: 2, toY: 2, toZ: 1,
+        squash: 0,
+      };
+      queue = [];
+      for (let i = 0; i < CONFIG.QUEUE_SIZE; i++) queue.push(weightedRandomPiece());
+      holdSlot = null;
+      liftLeft = 1;
+      waterLevel = 0;
+      placements = 0;
+      score = CONFIG.POINTS_PER_HEIGHT * getHeight(cat.x, cat.y);
+      climbStreak = 0;
+      gameOver = false;
+      inputLocked = false;
+      particles = [];
+      drips = [];
+      hoverCell = null;
+      gameOverOverlay.classList.remove('show');
+      if (!firstDropDone) uiHint.classList.remove('hidden');
+      updateHUD();
+    }
+
+    function spawnDust(gx, gy, gz, count = 8) {
+      const p = gridToScreen(gx, gy, gz);
+      for (let i = 0; i < count; i++) {
+        particles.push({
+          x: p.x + (Math.random() - 0.5) * iso.tileW * 0.5,
+          y: p.y + (Math.random() - 0.5) * iso.tileH * 0.35,
+          vx: (Math.random() - 0.5) * 60,
+          vy: -20 - Math.random() * 40,
+          life: 0.35 + Math.random() * 0.25,
+          maxLife: 0.6,
+          size: 3 + Math.random() * 4,
+          color: '#f0dec6',
+        });
+      }
+    }
+
+    function placeCurrentPiece(gx, gy) {
+      if (gameOver || inputLocked) return;
+      const piece = queue[0];
+      if (!canPlacePiece(piece, gx, gy)) return;
+
+      sfx.unlock();
+      sfx.drop();
+      inputLocked = true;
+
+      if (!firstDropDone) {
+        firstDropDone = true;
+        localStorage.setItem('boxfort_hint_done', '1');
+      }
+
+      const cells = getRotatedCells(piece);
+      const placedRefs = [];
+      for (const c of cells) {
+        const tx = gx + c.x;
+        const ty = gy + c.y;
+        for (let k = 0; k < c.h; k++) {
+          const box = {
+            colorIdx: Math.floor(Math.random() * CONFIG.BOX_PALETTES.length),
+            soggyTurns: 0,
+            sag: 0,
+            dropOffset: 2.8, // drops down visually
+            squash: 0,
+          };
+          grid[ty][tx].push(box);
+          placedRefs.push({ box, x: tx, y: ty, z: grid[ty][tx].length });
+        }
+      }
+
+      queue.shift();
+      queue.push(weightedRandomPiece());
+      placements++;
+
+      activeDropAnim = {
+        refs: placedRefs,
+        t: 0,
+        dur: CONFIG.DROP_DURATION,
+      };
+      updateHUD();
+    }
+
+    function afterDropComplete() {
+      // 1. Move cat by deterministic rule
+      const next = getNextCatMove();
+      if (next) {
+        cat.hopping = true;
+        cat.hopT = 0;
+        cat.fromX = cat.x;
+        cat.fromY = cat.y;
+        cat.fromZ = getHeight(cat.x, cat.y);
+        cat.toX = next.x;
+        cat.toY = next.y;
+        cat.toZ = next.h;
+        cat.x = next.x;
+        cat.y = next.y;
+        climbStreak++;
+        sfx.hop();
+
+        // Scoring for climb
+        let bonus = CONFIG.COMBO_BONUS * climbStreak;
+        if (climbStreak > 0 && climbStreak % 3 === 0) {
+          bonus += CONFIG.STAIRCASE_BONUS;
+          showToast(`STAIRCASE +${CONFIG.STAIRCASE_BONUS}!`);
+          sfx.combo();
+        } else if (climbStreak > 1) {
+          showToast(`COMBO ×${climbStreak} +${bonus}`);
+        }
+        score += bonus;
+      } else {
+        climbStreak = 0;
+        resolveEnvironmentAndCheckEnd();
+      }
+    }
+
+    function resolveEnvironmentAndCheckEnd() {
+      // Update score with current height
+      const curH = getHeight(cat.x, cat.y);
+      score = Math.max(score, curH * CONFIG.POINTS_PER_HEIGHT);
+
+      // Wet / soggy boxes check
+      let collapsedAny = false;
+      for (let y = 0; y < CONFIG.GRID_SIZE; y++) {
+        for (let x = 0; x < CONFIG.GRID_SIZE; x++) {
+          const col = grid[y][x];
+          for (let z = 0; z < col.length; z++) {
+            const box = col[z];
+            const isUnderwater = (z + 1) <= waterLevel;
+            if (isUnderwater) {
+              box.soggyTurns++;
+              box.sag = Math.min(1, box.soggyTurns / CONFIG.SOGGY_TURNS);
+              if (box.soggyTurns >= CONFIG.SOGGY_TURNS) {
+                // Mark bottom-most soggy box for collapse (1 level per turn per column)
+                box._collapse = true;
+              }
+            }
+          }
+          // Collapse at most 1 soggy box per column so it reads clearly
+          const idx = col.findIndex(b => b._collapse);
+          if (idx !== -1) {
+            col.splice(idx, 1);
+            collapsedAny = true;
+            spawnDust(x, y, idx, 6);
+          }
+        }
+      }
+      if (collapsedAny) {
+        sfx.collapse();
+        // Keep cat resting on top of its column
+        cat.visualZ = getHeight(cat.x, cat.y);
+      }
+
+      // Rising water every N placements
+      if (placements > 0 && placements % CONFIG.WATER_EVERY === 0) {
+        waterLevel++;
+        sfx.water();
+        showToast(`WATER LEVEL ${waterLevel}`);
+      }
+
+      saveBest();
+      updateHUD();
+
+      // Game over checks
+      const finalH = getHeight(cat.x, cat.y);
+      if (finalH <= waterLevel) {
+        triggerGameOver('The water reached the cat.');
+        return;
+      }
+      if (!hasAnyLegalMove(queue[0])) {
+        triggerGameOver('No legal place for the next piece.');
+        return;
+      }
+
+      inputLocked = false;
+      updateHUD();
+    }
+
+    function triggerGameOver(reason) {
+      gameOver = true;
+      inputLocked = false;
+      sfx.gameover();
+      saveBest();
+      updateHUD();
+      document.getElementById('goReason').textContent = reason;
+      document.getElementById('goScore').textContent = score;
+      document.getElementById('goHeight').textContent = getHeight(cat.x, cat.y);
+      document.getElementById('goBestScore').textContent = bestScore;
+      document.getElementById('goBestHeight').textContent = bestHeight;
+      gameOverOverlay.classList.add('show');
+    }
+
+    // Actions
+    function rotateCurrent() {
+      if (gameOver || inputLocked) return;
+      sfx.unlock();
+      queue[0].rot = (queue[0].rot + 1) % 4;
+      sfx.rotate();
+    }
+
+    function holdCurrent() {
+      if (gameOver || inputLocked) return;
+      sfx.unlock();
+      if (!holdSlot) {
+        holdSlot = queue.shift();
+        queue.push(weightedRandomPiece());
+      } else {
+        const tmp = holdSlot;
+        holdSlot = queue[0];
+        queue[0] = tmp;
+      }
+      sfx.hold();
+      updateHUD();
+    }
+
+    function useLift() {
+      if (gameOver || inputLocked || liftLeft <= 0) return;
+      sfx.unlock();
+      liftLeft--;
+      const box = {
+        colorIdx: Math.floor(Math.random() * CONFIG.BOX_PALETTES.length),
+        soggyTurns: 0,
+        sag: 0,
+        dropOffset: 0,
+        squash: 0.35,
+      };
+      grid[cat.y][cat.x].push(box);
+      const nh = getHeight(cat.x, cat.y);
+      cat.visualZ = nh;
+      cat.squash = 0.3;
+      score += CONFIG.POINTS_PER_HEIGHT;
+      spawnDust(cat.x, cat.y, nh, 10);
+      sfx.lift();
+      showToast('LIFT +1');
+      saveBest();
+      updateHUD();
+    }
+
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      viewW = window.innerWidth;
+      viewH = window.innerHeight;
+      canvas.width = Math.floor(viewW * dpr);
+      canvas.height = Math.floor(viewH * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const scale = Math.min(viewW / 460, viewH / 520, 1.35);
+      iso.tileW = Math.round(64 * scale);
+      iso.tileH = Math.round(32 * scale);
+      iso.boxH = Math.round(26 * scale);
+      iso.originX = viewW * 0.5;
+      iso.originY = viewH * 0.62;
+    }
+
+    function rotateCamera(dir) {
+      sfx.unlock();
+      viewRot += dir;
+      sfx.rotate();
+    }
+
+    function gridToScreen(gx, gy, gz = 0) {
+      const center = (CONFIG.GRID_SIZE - 1) / 2;
+      const dx = gx - center;
+      const dy = gy - center;
+      const cos = Math.cos(viewAngle);
+      const sin = Math.sin(viewAngle);
+      const rx = dx * cos - dy * sin;
+      const ry = dx * sin + dy * cos;
+      return {
+        x: iso.originX + (rx - ry) * (iso.tileW / 2),
+        y: iso.originY + (rx + ry) * (iso.tileH / 2) - gz * iso.boxH,
+      };
+    }
+
+    // Pick the grid cell under a screen point (checks top-to-bottom from highest columns)
+    function screenToGrid(sx, sy) {
+      let best = null;
+      let bestDepth = -Infinity;
+      const cos = Math.cos(viewAngle);
+      const sin = Math.sin(viewAngle);
+      const center = (CONFIG.GRID_SIZE - 1) / 2;
+
+      for (let y = 0; y < CONFIG.GRID_SIZE; y++) {
+        for (let x = 0; x < CONFIG.GRID_SIZE; x++) {
+          const h = getHeight(x, y);
+          const p = gridToScreen(x, y, h);
+          const dx = Math.abs(sx - p.x) / (iso.tileW / 2);
+          const dy = Math.abs(sy - p.y) / (iso.tileH / 2);
+          if (dx + dy <= 1.15) {
+            const cx = x - center;
+            const cy = y - center;
+            const rx = cx * cos - cy * sin;
+            const ry = cx * sin + cy * cos;
+            const depth = rx + ry + h * 0.01;
+            if (depth > bestDepth) {
+              bestDepth = depth;
+              best = { x, y };
+            }
+          }
+        }
+      }
+      if (best) return best;
+
+      // Fallback: project onto floor plane z=0 using inverse camera rotation
+      const sdx = sx - iso.originX;
+      const sdy = sy - iso.originY;
+      const rx = (sdx / (iso.tileW / 2) + sdy / (iso.tileH / 2)) / 2;
+      const ry = (sdy / (iso.tileH / 2) - sdx / (iso.tileW / 2)) / 2;
+      const cx = rx * cos + ry * sin;
+      const cy = -rx * sin + ry * cos;
+      const gx = Math.round(cx + center);
+      const gy = Math.round(cy + center);
+      if (gx >= 0 && gy >= 0 && gx < CONFIG.GRID_SIZE && gy < CONFIG.GRID_SIZE) {
+        return { x: gx, y: gy };
+      }
+      return null;
+    }
+
+    // =========================================================================
+    //  DRAWING
+    // =========================================================================
+    function drawBackground() {
+      const g = ctx.createLinearGradient(0, 0, 0, viewH);
+      g.addColorStop(0, CONFIG.COLORS.skyTop);
+      g.addColorStop(0.55, CONFIG.COLORS.skyMid);
+      g.addColorStop(1, CONFIG.COLORS.skyBottom);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, viewW, viewH);
+
+      // Soft dusk sun
+      const sunX = viewW * 0.5;
+      const sunY = viewH * 0.62;
+      const sunR = Math.min(viewW, viewH) * 0.16;
+      const sg = ctx.createRadialGradient(sunX, sunY, sunR * 0.1, sunX, sunY, sunR * 1.4);
+      sg.addColorStop(0, 'rgba(255, 226, 173, 0.55)');
+      sg.addColorStop(1, 'rgba(255, 226, 173, 0)');
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.arc(sunX, sunY, sunR * 1.4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Tiny pixel stars near top
+      ctx.fillStyle = 'rgba(255, 240, 214, 0.6)';
+      for (let i = 0; i < 18; i++) {
+        const px = ((i * 97) % 100) / 100 * viewW;
+        const py = ((i * 53) % 38) / 100 * viewH;
+        const s = (i % 3 === 0) ? 3 : 2;
+        ctx.globalAlpha = 0.35 + 0.35 * Math.sin(time * 2 + i);
+        ctx.fillRect(Math.floor(px), Math.floor(py), s, s);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function drawIsoDiamond(cx, cy, w, h, fill, stroke) {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - h / 2);
+      ctx.lineTo(cx + w / 2, cy);
+      ctx.lineTo(cx, cy + h / 2);
+      ctx.lineTo(cx - w / 2, cy);
+      ctx.closePath();
+      if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+      if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1.5; ctx.stroke(); }
+    }
+
+    function drawBox(gx, gy, gz, box) {
+      const sagOffset = box.sag * iso.boxH * 0.18;
+      const squashY = 1 - box.squash * 0.25;
+      const h = iso.boxH * squashY - sagOffset;
+      const p = gridToScreen(gx, gy, gz + box.dropOffset);
+      const w = iso.tileW * 0.94;
+      const d = iso.tileH * 0.94;
+      const pal = box.soggyTurns > 0 ? CONFIG.WET_TINT : CONFIG.BOX_PALETTES[box.colorIdx];
+      const tapeCol = box.soggyTurns > 0 ? CONFIG.COLORS.tapeWet : CONFIG.COLORS.tape;
+
+      const topY = p.y - h;
+
+      // Left face
+      ctx.beginPath();
+      ctx.moveTo(p.x - w / 2, topY);
+      ctx.lineTo(p.x, topY + d / 2);
+      ctx.lineTo(p.x, p.y + d / 2);
+      ctx.lineTo(p.x - w / 2, p.y);
+      ctx.closePath();
+      ctx.fillStyle = pal.left;
+      ctx.fill();
+
+      // Right face
+      ctx.beginPath();
+      ctx.moveTo(p.x + w / 2, topY);
+      ctx.lineTo(p.x, topY + d / 2);
+      ctx.lineTo(p.x, p.y + d / 2);
+      ctx.lineTo(p.x + w / 2, p.y);
+      ctx.closePath();
+      ctx.fillStyle = pal.right;
+      ctx.fill();
+
+      // Top face
+      drawIsoDiamond(p.x, topY, w, d, pal.top, 'rgba(40,24,14,0.25)');
+
+      // Cardboard tape stripe on top
+      ctx.beginPath();
+      ctx.moveTo(p.x - w * 0.12, topY - d * 0.38);
+      ctx.lineTo(p.x + w * 0.12, topY - d * 0.38 + d * 0.12);
+      ctx.lineTo(p.x + w * 0.12, topY + d * 0.38);
+      ctx.lineTo(p.x - w * 0.12, topY + d * 0.38 - d * 0.12);
+      ctx.closePath();
+      ctx.fillStyle = tapeCol;
+      ctx.globalAlpha = 0.72;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+
+      // Soggy drip indicator
+      if (box.soggyTurns > 0 && Math.random() < 0.015) {
+        drips.push({
+          x: p.x + (Math.random() - 0.5) * w * 0.6,
+          y: topY + d * 0.25,
+          vy: 28,
+          life: 0.7,
+        });
+      }
+    }
+
+    function drawCat() {
+      const p = gridToScreen(cat.visualX, cat.visualY, cat.visualZ);
+      const s = iso.tileW / 64; // scale relative to base tile size
+      const bounce = Math.sin(time * 4) * 1.2 * s;
+      const sx = 1 + cat.squash * 0.28;
+      const sy = 1 - cat.squash * 0.22;
+
+      ctx.save();
+      ctx.translate(p.x, p.y - 2 * s + bounce);
+      ctx.scale(sx, sy);
+
+      // Soft shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.25)';
+      ctx.beginPath();
+      ctx.ellipse(0, 2 * s, 12 * s, 5 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Idle tail flick
+      const tailWag = Math.sin(time * 5.2) * 4 * s;
+      ctx.strokeStyle = CONFIG.COLORS.catBody;
+      ctx.lineWidth = 4 * s;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(8 * s, -6 * s);
+      ctx.quadraticCurveTo(16 * s, -12 * s + tailWag, 14 * s + tailWag * 0.5, -20 * s);
+      ctx.stroke();
+
+      // Body
+      ctx.fillStyle = CONFIG.COLORS.catBody;
+      ctx.fillRect(-9 * s, -16 * s, 18 * s, 16 * s);
+
+      // Amber scarf
+      ctx.fillStyle = CONFIG.COLORS.scarf;
+      ctx.fillRect(-10 * s, -16 * s, 20 * s, 5 * s);
+      ctx.fillStyle = CONFIG.COLORS.scarfShade;
+      ctx.fillRect(4 * s, -12 * s, 4 * s, 9 * s + Math.sin(time * 3) * 1.5 * s);
+
+      // Head
+      ctx.fillStyle = CONFIG.COLORS.catBody;
+      ctx.fillRect(-10 * s, -29 * s, 20 * s, 14 * s);
+
+      // Ears
+      ctx.beginPath();
+      ctx.moveTo(-10 * s, -29 * s);
+      ctx.lineTo(-9 * s, -36 * s);
+      ctx.lineTo(-3 * s, -29 * s);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(10 * s, -29 * s);
+      ctx.lineTo(9 * s, -36 * s);
+      ctx.lineTo(3 * s, -29 * s);
+      ctx.fill();
+
+      // Eyes
+      ctx.fillStyle = CONFIG.COLORS.catEye;
+      ctx.fillRect(-6 * s, -24 * s, 3 * s, 3 * s);
+      ctx.fillRect(3 * s, -24 * s, 3 * s, 3 * s);
+
+      ctx.restore();
+    }
+
+    function drawCatArrow() {
+      const next = getNextCatMove();
+      if (!next || cat.hopping || gameOver) return;
+      const from = gridToScreen(cat.x, cat.y, getHeight(cat.x, cat.y));
+      const to = gridToScreen(next.x, next.y, next.h);
+
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 224, 150, 0.85)';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([5, 5]);
+      ctx.lineDashOffset = -time * 18;
+      ctx.beginPath();
+      ctx.moveTo(from.x, from.y - 16);
+      ctx.quadraticCurveTo((from.x + to.x) / 2, Math.min(from.y, to.y) - 44, to.x, to.y - 8);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Target dot
+      ctx.fillStyle = '#ffdf8c';
+      ctx.beginPath();
+      ctx.arc(to.x, to.y - 4, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawWaterLayer() {
+      if (waterLevel <= 0) return;
+      const topZ = waterLevel - 0.15;
+      const max = CONFIG.GRID_SIZE - 0.5;
+      const corners = [
+        gridToScreen(-0.5, -0.5, topZ),
+        gridToScreen(max, -0.5, topZ),
+        gridToScreen(max, max, topZ),
+        gridToScreen(-0.5, max, topZ),
+      ];
+
+      ctx.save();
+      // Semi-transparent water top surface
+      ctx.beginPath();
+      ctx.moveTo(corners[0].x, corners[0].y);
+      ctx.lineTo(corners[1].x, corners[1].y);
+      ctx.lineTo(corners[2].x, corners[2].y);
+      ctx.lineTo(corners[3].x, corners[3].y);
+      ctx.closePath();
+      ctx.fillStyle = CONFIG.COLORS.waterTop;
+      ctx.fill();
+
+      // Soft shimmer line
+      const shimmer = Math.sin(time * 2.2) * 8;
+      ctx.strokeStyle = CONFIG.COLORS.waterShimmer;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo((corners[0].x + corners[3].x) / 2, (corners[0].y + corners[3].y) / 2 + shimmer * 0.3);
+      ctx.lineTo((corners[1].x + corners[2].x) / 2, (corners[1].y + corners[2].y) / 2 - shimmer * 0.3);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawGhostPreview() {
+      if (!hoverCell || gameOver || inputLocked) return;
+      const piece = queue[0];
+      const cells = getRotatedCells(piece);
+      const ok = canPlacePiece(piece, hoverCell.x, hoverCell.y);
+      const col = ok ? CONFIG.COLORS.ghostOk : CONFIG.COLORS.ghostBad;
+      const lineCol = ok ? 'rgba(255, 232, 173, 0.55)' : 'rgba(255, 107, 107, 0.55)';
+
+      for (const c of cells) {
+        const tx = hoverCell.x + c.x;
+        const ty = hoverCell.y + c.y;
+        if (tx < 0 || ty < 0 || tx >= CONFIG.GRID_SIZE || ty >= CONFIG.GRID_SIZE) continue;
+        const baseZ = getHeight(tx, ty);
+        const floorP = gridToScreen(tx, ty, 0);
+        const topP = gridToScreen(tx, ty, baseZ + c.h);
+
+        // 1. Highlight the exact floor tile this block belongs to
+        drawIsoDiamond(floorP.x, floorP.y, iso.tileW * 0.96, iso.tileH * 0.96, lineCol, '#fff3d1');
+
+        // 2. Vertical dotted guide line connecting the floor tile to the landing spot
+        ctx.save();
+        ctx.strokeStyle = lineCol;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(floorP.x, floorP.y);
+        ctx.lineTo(topP.x, topP.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+
+        // 3. Draw the ghost box(es) with landing height number
+        for (let k = 0; k < c.h; k++) {
+          const p = gridToScreen(tx, ty, baseZ + k + 1);
+          drawIsoDiamond(p.x, p.y, iso.tileW * 0.92, iso.tileH * 0.92, col, '#fff3d1');
+        }
+        ctx.save();
+        ctx.fillStyle = '#fff9e6';
+        ctx.strokeStyle = 'rgba(24, 19, 43, 0.85)';
+        ctx.lineWidth = 3;
+        ctx.font = 'bold 11px ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const label = String(baseZ + c.h);
+        ctx.strokeText(label, topP.x, topP.y);
+        ctx.fillText(label, topP.x, topP.y);
+        ctx.restore();
+      }
+    }
+
+    // Mini 2D preview queue on the canvas (top-right / left-bottom friendly)
+    function drawQueueAndHold() {
+      const box = 48;
+      const gap = 8;
+      const startX = 14;
+      const startY = 82;
+
+      // Hold slot
+      drawMiniSlot(startX, startY, box, 'HOLD', holdSlot);
+
+      // Next 4 (current + 3)
+      for (let i = 0; i < queue.length; i++) {
+        const y = startY + box + 16 + i * (box + gap);
+        drawMiniSlot(startX, y, box, i === 0 ? 'NOW' : '', queue[i], i === 0);
+      }
+    }
+
+    function drawMiniSlot(x, y, size, label, piece, active = false) {
+      ctx.save();
+      ctx.fillStyle = active ? 'rgba(66, 51, 98, 0.85)' : 'rgba(24, 19, 43, 0.68)';
+      ctx.strokeStyle = active ? '#ffbe6b' : 'rgba(255, 224, 189, 0.25)';
+      ctx.lineWidth = active ? 2.5 : 1.5;
+      ctx.beginPath();
+      ctx.roundRect(x, y, size, size, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      if (label) {
+        ctx.fillStyle = active ? '#ffbe6b' : '#c9b8d4';
+        ctx.font = 'bold 9px ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(label, x + size / 2, y + 11);
+      }
+
+      if (piece) {
+        const cells = getRotatedCells(piece);
+        const unit = 12;
+        const maxX = Math.max(...cells.map(c => c.x)) + 1;
+        const maxY = Math.max(...cells.map(c => c.y)) + 1;
+        const ox = x + (size - maxX * unit) / 2;
+        const oy = y + (label ? 6 : 0) + (size - (label ? 6 : 0) - maxY * unit) / 2;
+        for (const c of cells) {
+          ctx.fillStyle = c.h === 2 ? '#e3a25b' : '#d19b66';
+          ctx.fillRect(ox + c.x * unit, oy + c.y * unit, unit - 2, unit - 2);
+          if (c.h === 2) {
+            ctx.fillStyle = '#ffe2ad';
+            ctx.fillRect(ox + c.x * unit + 2, oy + c.y * unit + 2, unit - 6, 3);
+          }
+        }
+      }
+      ctx.restore();
+    }
+
+    function drawParticles() {
+      for (const p of particles) {
+        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x, p.y, p.size, p.size);
+      }
+      for (const d of drips) {
+        ctx.globalAlpha = Math.max(0, d.life);
+        ctx.fillStyle = '#8ad3ff';
+        ctx.fillRect(d.x, d.y, 2, 5);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // =========================================================================
+    //  MAIN LOOP
+    // =========================================================================
+    function update(dt) {
+      time += dt;
+
+      // Smoothly ease camera angle toward target quarter-turn (unless actively orbiting)
+      if (!isOrbiting) {
+        const targetAngle = viewRot * (Math.PI / 2);
+        viewAngle += (targetAngle - viewAngle) * Math.min(1, dt * 10);
+      }
+
+      // Drop animation
+      if (activeDropAnim) {
+        activeDropAnim.t += dt;
+        const k = Math.min(1, activeDropAnim.t / activeDropAnim.dur);
+        const ease = 1 - Math.pow(1 - k, 3);
+        for (const ref of activeDropAnim.refs) {
+          ref.box.dropOffset = (1 - ease) * 2.8;
+        }
+        if (k >= 1) {
+          for (const ref of activeDropAnim.refs) {
+            ref.box.dropOffset = 0;
+            ref.box.squash = 0.35;
+            spawnDust(ref.x, ref.y, ref.z, 5);
+          }
+          activeDropAnim = null;
+          afterDropComplete();
+        }
+      }
+
+      // Decay box squash
+      for (let y = 0; y < CONFIG.GRID_SIZE; y++) {
+        for (let x = 0; x < CONFIG.GRID_SIZE; x++) {
+          for (const b of grid[y][x]) {
+            if (b.squash > 0) b.squash = Math.max(0, b.squash - dt * 2.2);
+          }
+        }
+      }
+
+      // Cat hop animation
+      if (cat.hopping) {
+        cat.hopT += dt / CONFIG.HOP_DURATION;
+        const k = Math.min(1, cat.hopT);
+        const ease = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+        cat.visualX = cat.fromX + (cat.toX - cat.fromX) * ease;
+        cat.visualY = cat.fromY + (cat.toY - cat.fromY) * ease;
+        const arc = Math.sin(k * Math.PI) * 1.1;
+        cat.visualZ = cat.fromZ + (cat.toZ - cat.fromZ) * ease + arc;
+        cat.squash = Math.sin(k * Math.PI) * -0.25;
+        if (k >= 1) {
+          cat.hopping = false;
+          cat.visualX = cat.toX;
+          cat.visualY = cat.toY;
+          cat.visualZ = cat.toZ;
+          cat.squash = 0.35;
+          resolveEnvironmentAndCheckEnd();
+        }
+      } else {
+        cat.visualZ += (getHeight(cat.x, cat.y) - cat.visualZ) * Math.min(1, dt * 12);
+        cat.squash = Math.max(0, cat.squash - dt * 2.2);
+      }
+
+      // Particles & drips
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vy += 120 * dt;
+        p.life -= dt;
+        if (p.life <= 0) particles.splice(i, 1);
+      }
+      for (let i = drips.length - 1; i >= 0; i--) {
+        const d = drips[i];
+        d.y += d.vy * dt;
+        d.life -= dt;
+        if (d.life <= 0) drips.splice(i, 1);
+      }
+    }
+
+    function render() {
+      drawBackground();
+
+      const center = (CONFIG.GRID_SIZE - 1) / 2;
+      const cos = Math.cos(viewAngle);
+      const sin = Math.sin(viewAngle);
+
+      // Draw 5x5 floor
+      for (let y = 0; y < CONFIG.GRID_SIZE; y++) {
+        for (let x = 0; x < CONFIG.GRID_SIZE; x++) {
+          const p = gridToScreen(x, y, 0);
+          const isCatTile = (x === cat.x && y === cat.y);
+          const col = isCatTile
+            ? '#6b5344'
+            : ((x + y) % 2 === 0 ? CONFIG.COLORS.floorLight : CONFIG.COLORS.floorDark);
+          const stroke = isCatTile ? '#ffbe6b' : CONFIG.COLORS.floorEdge;
+          drawIsoDiamond(p.x, p.y, iso.tileW, iso.tileH, col, stroke);
+        }
+      }
+
+      // Draw columns back-to-front using rotated depth (painter's algorithm)
+      const cells = [];
+      for (let y = 0; y < CONFIG.GRID_SIZE; y++) {
+        for (let x = 0; x < CONFIG.GRID_SIZE; x++) {
+          const cx = x - center;
+          const cy = y - center;
+          const rx = cx * cos - cy * sin;
+          const ry = cx * sin + cy * cos;
+          cells.push({ x, y, depth: rx + ry });
+        }
+      }
+      cells.sort((a, b) => a.depth - b.depth);
+
+      let catDrawn = false;
+      const catCellX = Math.round(cat.visualX);
+      const catCellY = Math.round(cat.visualY);
+      for (const cell of cells) {
+        const col = grid[cell.y][cell.x];
+        for (let z = 0; z < col.length; z++) {
+          drawBox(cell.x, cell.y, z, col[z]);
+        }
+        if (!catDrawn && cell.x === catCellX && cell.y === catCellY) {
+          drawCat();
+          catDrawn = true;
+        }
+      }
+      if (!catDrawn) drawCat();
+
+      drawWaterLayer();
+      drawGhostPreview();
+      drawCatArrow();
+      drawParticles();
+      drawQueueAndHold();
+    }
+
+    function loop(ts) {
+      if (!lastTime) lastTime = ts;
+      const dt = Math.min(0.05, (ts - lastTime) / 1000);
+      lastTime = ts;
+      update(dt);
+      render();
+      requestAnimationFrame(loop);
+    }
+
+    // =========================================================================
+    //  INPUT: Mouse, Touch (iPad Safari), Keyboard
+    // =========================================================================
+    function getPointerPos(e) {
+      const rect = canvas.getBoundingClientRect();
+      return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    }
+
+    canvas.addEventListener('pointerdown', (e) => {
+      if (gameOver || inputLocked) return;
+      sfx.unlock();
+      const pos = getPointerPos(e);
+      isDragging = true;
+      dragMoved = false;
+      isOrbiting = false;
+      dragStart = pos;
+      hoverCell = screenToGrid(pos.x, pos.y);
+
+      clearTimeout(orbitTimer);
+      orbitTimer = setTimeout(() => {
+        if (isDragging && !dragMoved) {
+          isOrbiting = true;
+          orbitStartAngle = viewAngle;
+          hoverCell = null;
+        }
+      }, 260);
     });
-    ctx.setLineDash([2, 8]); ctx.lineCap = 'round';
-    ctx.strokeStyle = '#fff1d6'; ctx.lineWidth = 3; ctx.stroke();
-    ctx.setLineDash([]); ctx.lineCap = 'butt';
-  }
-}
 
-/* =====================================================================
-   Main loop
-   ===================================================================== */
-let last = performance.now();
-function loop(now){
-  const dt = Math.min(0.05, (now - last)/1000);
-  last = now;
-  update(dt);
-  draw();
-  requestAnimationFrame(loop);
-}
+    canvas.addEventListener('pointermove', (e) => {
+      const pos = getPointerPos(e);
+      if (isOrbiting && dragStart) {
+        const dx = pos.x - dragStart.x;
+        viewAngle = orbitStartAngle + dx * 0.01;
+        return;
+      }
+      if (isDragging && dragStart && Math.hypot(pos.x - dragStart.x, pos.y - dragStart.y) > 8) {
+        dragMoved = true;
+        clearTimeout(orbitTimer);
+      }
+      hoverCell = screenToGrid(pos.x, pos.y);
+    });
 
-window.addEventListener('resize', () => { resize(); });
-newGame();
-requestAnimationFrame(loop);
-})();
-</script>
+    canvas.addEventListener('pointerup', (e) => {
+      if (!isDragging) return;
+      clearTimeout(orbitTimer);
+      const pos = getPointerPos(e);
+      const cell = screenToGrid(pos.x, pos.y);
+      isDragging = false;
+
+      if (isOrbiting) {
+        isOrbiting = false;
+        viewRot = Math.round(viewAngle / (Math.PI / 2));
+        return;
+      }
+
+      if (!dragMoved && e.pointerType === 'touch') {
+        // Tap to rotate on touch
+        rotateCurrent();
+        return;
+      }
+      if (cell) placeCurrentPiece(cell.x, cell.y);
+    });
+
+    canvas.addEventListener('pointerleave', () => {
+      clearTimeout(orbitTimer);
+      if (isOrbiting) {
+        isOrbiting = false;
+        isDragging = false;
+        viewRot = Math.round(viewAngle / (Math.PI / 2));
+      }
+      if (!isDragging) hoverCell = null;
+    });
+
+    window.addEventListener('keydown', (e) => {
+      const k = e.key.toLowerCase();
+      if (k === 'q' || k === 'e') rotateCurrent();
+      else if (k === 'a' || k === 'arrowleft') rotateCamera(-1);
+      else if (k === 'd' || k === 'arrowright') rotateCamera(1);
+      else if (k === 'h') holdCurrent();
+      else if (k === 'escape') hoverCell = null;
+      else if (k === 'r' && gameOver) initGame();
+    });
+
+    btnCamLeft.addEventListener('click', () => rotateCamera(-1));
+    btnCamRight.addEventListener('click', () => rotateCamera(1));
+    btnRotate.addEventListener('click', rotateCurrent);
+    btnHold.addEventListener('click', holdCurrent);
+    btnLift.addEventListener('click', useLift);
+    btnMute.addEventListener('click', () => {
+      sfx.muted = !sfx.muted;
+      btnMute.textContent = sfx.muted ? 'MUTE' : 'SFX';
+    });
+    document.getElementById('btnRestart').addEventListener('click', initGame);
+
+    window.addEventListener('resize', resize);
+    resize();
+    initGame();
+    requestAnimationFrame(loop);
+  </script>
 </body>
 </html>
