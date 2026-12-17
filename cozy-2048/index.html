@@ -3,20 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#1E1826">
+<meta name="theme-color" content="#E8EFDF">
 <title>2048 Bloom</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Space+Mono:wght@400;700&display=swap">
 <style>
 @font-face{font-family:'Alpha Lyrae';font-style:normal;font-weight:500;font-display:swap;src:url('https://heycristobal.com/my-style-guide/assets/fonts/AlphaLyrae-Medium.woff2') format('woff2')}
-@property --void{syntax:'<color>';inherits:true;initial-value:#1E1826}
-@property --surface{syntax:'<color>';inherits:true;initial-value:#2A2233}
-@property --surface-2{syntax:'<color>';inherits:true;initial-value:#251F2D}
-@property --line{syntax:'<color>';inherits:true;initial-value:#3D3448}
-@property --text{syntax:'<color>';inherits:true;initial-value:#EDE7F2}
-@property --muted{syntax:'<color>';inherits:true;initial-value:#9B8FA8}
-@property --accent{syntax:'<color>';inherits:true;initial-value:#7FB8D9}
+@property --void{syntax:'<color>';inherits:true;initial-value:#E8EFDF}
+@property --surface{syntax:'<color>';inherits:true;initial-value:#F5F8EF}
+@property --surface-2{syntax:'<color>';inherits:true;initial-value:#DFE7D2}
+@property --line{syntax:'<color>';inherits:true;initial-value:#BFCEAA}
+@property --text{syntax:'<color>';inherits:true;initial-value:#3F5430}
+@property --muted{syntax:'<color>';inherits:true;initial-value:#7A8C69}
+@property --accent{syntax:'<color>';inherits:true;initial-value:#C9588F}
 /* Each season owns a whole Quiet Pixel world, not only the accent: dawn night (spring), sun dusk (summer), lamp (autumn), moon (winter).
    The seven colors are registered above so the page can fade from one world to the next. */
 html.live{transition:--void 900ms,--surface 900ms,--surface-2 900ms,--line 900ms,--text 900ms,--muted 900ms,--accent 900ms}
@@ -25,15 +25,19 @@ html.live{transition:--void 900ms,--surface 900ms,--surface-2 900ms,--line 900ms
    Portrait (phones, upright tablets) stacks them top to bottom; landscape (PC, tablets on their side) runs them left to right under one top bar.
    Nothing swaps places. The garden starts each run bare and fills in as the board climbs; tap it for a large view. */
 :root{
-  color-scheme:dark;
-  --void:#1E1826;--surface:#2A2233;--surface-2:#251F2D;--line:#3D3448;
-  --text:#EDE7F2;--muted:#9B8FA8;--accent:#7FB8D9;
+  color-scheme:light;
+  /* PALETTE. Sage page, sage board, pink and butter blooms, moss-green ink. Each season nudges these a little (see SEASONS in the script). */
+  --void:#E8EFDF;--surface:#F5F8EF;--surface-2:#DFE7D2;--line:#BFCEAA;
+  --text:#3F5430;--muted:#7A8C69;--accent:#C9588F;
+  --shade:#3F543026; /* soft moss shadow used under cards and tiles */
   --display:'Alpha Lyrae','Space Mono',ui-monospace,monospace;
   --ui:'Space Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
   --ease:cubic-bezier(.4,0,.2,1);
 }
 *{box-sizing:border-box}[hidden]{display:none!important}
 html,body{height:100%}
+html.ascii{color-scheme:dark}
+.board:focus{outline:none}.board:focus-visible{outline:2px solid var(--accent);outline-offset:6px;border-radius:12px}
 body{margin:0;background:radial-gradient(ellipse 80% 50% at 50% -10%,color-mix(in srgb,var(--accent) 9%,transparent),transparent 70%),var(--void);color:var(--text);font-family:var(--ui);
   -webkit-user-select:none;user-select:none;overflow-x:hidden;-webkit-tap-highlight-color:transparent;
   padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:16px}
@@ -71,15 +75,15 @@ h1{font-family:var(--display);font-weight:500;font-size:clamp(20px,6vw,32px);let
 .stage{position:relative;display:flex;flex-direction:column;gap:12px;min-width:0;min-height:0;container-type:size}
 .pane{position:relative;flex:1 1 0;min-width:0;min-height:0;container:pane/size;display:grid;place-items:center;transition:flex-grow 420ms var(--ease)}
 /* The board's box hugs the board: a square as wide as the stage, or shorter when the basket and garden need the room. */
-.bpane{flex:none;align-self:center;width:min(100cqw,100cqh - 177px);aspect-ratio:1;padding:10px;border-radius:20px;background:var(--surface);border:1px solid var(--line);box-shadow:0 18px 48px #0005}
+.bpane{flex:none;align-self:center;width:min(100cqw,100cqh - 177px);aspect-ratio:1;padding:10px;border-radius:20px;background:var(--line);border:0;box-shadow:0 14px 36px var(--shade)}
 .gpane{min-height:84px}
 .board{position:relative;width:min(100cqw,100cqh);aspect-ratio:1;container:board/inline-size;--gap:10px;touch-action:none}
 .cells{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--gap);height:100%}
-.cell{border-radius:11px;background:color-mix(in srgb,#5A453D 46%,var(--surface-2));box-shadow:inset 0 2px 0 #0002;position:relative;transition:background 600ms var(--ease)}
-.cell:after{content:'';position:absolute;left:50%;top:50%;width:10px;height:2px;margin:-1px -5px;background:#0003}
+.cell{border-radius:11px;background:color-mix(in srgb,var(--line) 30%,var(--surface-2));box-shadow:none;position:relative;transition:background 600ms var(--ease)}
+.cell:after{content:'';position:absolute;left:50%;top:50%;width:10px;height:2px;margin:-1px -5px;background:#3F543014}
 #tiles,#petals{position:absolute;inset:0;pointer-events:none}
 .tile{position:absolute;top:0;left:0;width:calc((100% - 3*var(--gap))/4);height:calc((100% - 3*var(--gap))/4);transition:transform 110ms var(--ease);will-change:transform;z-index:1}
-.face{position:relative;height:100%;border-radius:11px;background:var(--bg);box-shadow:0 3px 0 var(--edge),0 6px 14px #0003;display:grid;place-items:center;overflow:hidden;transition:transform 140ms var(--ease)}
+.face{position:relative;height:100%;border-radius:11px;background:var(--bg);box-shadow:0 3px 0 var(--edge),0 6px 12px var(--shade);display:grid;place-items:center;overflow:hidden;transition:transform 140ms var(--ease)}
 .face img{width:66%;height:66%;margin-top:9%;image-rendering:pixelated;image-rendering:crisp-edges}
 .num{position:absolute;left:8%;top:6%;font-weight:700;color:var(--ink);font-size:calc((100cqw - 3*var(--gap))/4*var(--ns,.15));line-height:1;font-variant-numeric:tabular-nums}
 .spawn .face{animation:spawn 180ms var(--ease)}
@@ -89,9 +93,9 @@ h1{font-family:var(--display);font-weight:500;font-size:clamp(20px,6vw,32px);let
 @keyframes spawn{from{opacity:0;transform:scale(.55)}to{opacity:1;transform:scale(1)}}
 @keyframes merge{50%{transform:scale(1.12)}}
 @keyframes sunny{35%{transform:scale(1.24);filter:brightness(1.35)}70%{transform:scale(.97)}}
-@keyframes glow{50%{box-shadow:0 3px 0 var(--edge),0 0 26px #b9a9d980}}
+@keyframes glow{50%{box-shadow:0 3px 0 var(--edge),0 0 26px #F1D463b0}}
 .tile.sel{z-index:3}
-.sel .face{transform:translateY(-6%);box-shadow:0 0 0 3px var(--accent),0 12px 20px #0007;animation:none}
+.sel .face{transform:translateY(-6%);box-shadow:0 0 0 3px var(--accent),0 12px 20px var(--shade);animation:none}
 .hint .face{animation:ring 1.5s var(--ease) infinite}
 @keyframes ring{0%{box-shadow:0 3px 0 var(--edge),0 0 0 0 var(--accent)}70%,100%{box-shadow:0 3px 0 var(--edge),0 0 0 9px transparent}}
 .frozen .face img{filter:saturate(.35) brightness(1.08)}
@@ -141,7 +145,7 @@ button{font:700 11px var(--ui);letter-spacing:.06em;color:var(--text);background
 button:hover{border-color:var(--accent)}
 button:active{transform:scale(.96)}
 button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
-button.primary{background:var(--accent);color:var(--void);border-color:var(--accent)}
+button.primary{background:var(--accent);color:#FFFFFF;border-color:var(--accent)}
 button:disabled{opacity:.35;cursor:default;transform:none}
 button[aria-pressed="false"]{color:var(--muted)}
 /* The small square buttons beside the year: undo, theme, how to play. */
@@ -191,7 +195,7 @@ button[aria-pressed="false"]{color:var(--muted)}
   .seasons,button{min-height:36px}.stage{grid-template:"garden board basket" minmax(0,1fr) / minmax(0,1fr) auto auto;align-items:center}.gpane{align-self:stretch}.basket{grid-template-columns:40px;grid-template-rows:repeat(5,minmax(0,40px))}.bpane{width:min(100cqh,72cqw - 76px);padding:6px}.slot.full span,.slot.next span{font-size:9px}.ascii .basket .slot .aa{--as:5px;margin-bottom:24%}
 }
 
-.toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:20;display:flex;align-items:center;gap:12px;padding:10px 18px 10px 10px;border-radius:16px;background:var(--surface);border:1px solid var(--accent);box-shadow:0 12px 32px #0006;animation:toastIn 280ms var(--ease);white-space:nowrap;pointer-events:none}
+.toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:20;display:flex;align-items:center;gap:12px;padding:10px 18px 10px 10px;border-radius:16px;background:var(--surface);border:1px solid var(--accent);box-shadow:0 12px 32px var(--shade);animation:toastIn 280ms var(--ease);white-space:nowrap;pointer-events:none}
 .toast .swatch{width:44px;height:44px;border-radius:10px;display:grid;place-items:center;flex:none;background:var(--surface-2)}
 .toast .swatch img{width:32px;height:32px;image-rendering:pixelated}
 .toast small{display:block;font-size:10px;letter-spacing:.18em;color:var(--accent)}
@@ -200,7 +204,7 @@ button[aria-pressed="false"]{color:var(--muted)}
 @keyframes sheetIn{from{opacity:0;transform:translateY(16px)}}
 @keyframes toastIn{from{opacity:0;transform:translate(-50%,16px)}to{transform:translate(-50%,0)}}
 
-.scrim{position:fixed;inset:0;z-index:30;background:color-mix(in srgb,color-mix(in srgb,var(--void),#000 40%) 72%,transparent);display:flex;align-items:flex-end;justify-content:center;animation:fade 280ms var(--ease)}
+.scrim{position:fixed;inset:0;z-index:30;background:color-mix(in srgb,var(--text) 38%,transparent);display:flex;align-items:flex-end;justify-content:center;animation:fade 280ms var(--ease)}
 @keyframes fade{from{opacity:0}}
 .sheet{width:min(100%,520px);max-height:90vh;overflow:auto;background:var(--surface);border:1px solid var(--line);border-bottom:0;border-radius:22px 22px 0 0;padding:20px max(18px,env(safe-area-inset-left,0px)) calc(24px + env(safe-area-inset-bottom,0px));animation:sheetIn 280ms var(--ease)}
 @media(min-width:700px){.scrim{align-items:center}.sheet{border-radius:22px;border-bottom:1px solid var(--line)}}
@@ -272,6 +276,8 @@ button[aria-pressed="false"]{color:var(--muted)}
 @keyframes tw{50%{opacity:.3}}
 .ascii .frozen .aa{opacity:.4;animation-play-state:paused}.ascii .frozen .aa .tw{animation:none}
 @media(prefers-reduced-motion:reduce){.ascii .aa,.ascii .aa .tw{animation:none!important}}
+.ascii button.primary{color:var(--void)}
+.ascii .bpane{background:var(--surface);border:1px solid var(--line)}
 .ascii .face,.ascii .slot.full,.ascii .mt,.ascii .pic,.ascii .swatch{background:color-mix(in srgb,var(--tc,var(--line)) 10%,#0A080D)!important;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tc,var(--line)) 62%,transparent)}
 .ascii .night .face{animation:none}
 .ascii .num,.ascii .slot span,.ascii .mt b{color:var(--tc)}
@@ -282,6 +288,85 @@ button[aria-pressed="false"]{color:var(--muted)}
 .ascii .how:has(.d-plant){grid-template-columns:minmax(0,1fr)}.ascii .d-plant{display:none}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}}
+
+/* ===== SAGE DESIGN LAYER (pixel theme only) =====
+   Easy knobs: --round (font for numbers and titles), --tile-r (tile corner size), --num (number size on tiles). */
+html:not(.ascii){--round:'Fredoka',ui-rounded,system-ui,sans-serif;--tile-r:14px;--num:.24}
+html:not(.ascii) h1,html:not(.ascii) .sheet h2,html:not(.ascii) .how h3,html:not(.ascii) .toast b,html:not(.ascii) .ov-total{font-family:var(--round);font-weight:600;letter-spacing:0}
+/* Board: one soft sage slab, rounder wells, no dash marks */
+html:not(.ascii) .bpane{border-radius:26px;padding:12px}
+html:not(.ascii) .board{--gap:12px}
+html:not(.ascii) .cell,html:not(.ascii) .face,html:not(.ascii) .ice{border-radius:var(--tile-r)}
+html:not(.ascii) .cell:after{display:none}
+/* Tiles: flatter, with a thin darker lip instead of a hard step */
+html:not(.ascii) .face{box-shadow:inset 0 -3px 0 var(--edge),0 2px 6px var(--shade)}
+html:not(.ascii) .face img{width:58%;height:58%;margin-top:18%}
+html:not(.ascii) .num{font-family:var(--round);font-weight:700;left:9%;top:5%;font-size:calc((100cqw - 3*var(--gap))/4*var(--ns,.15)/.15*var(--num)*.62)}
+html:not(.ascii) .sel .face{box-shadow:0 0 0 3px var(--accent),0 10px 18px var(--shade)}
+@keyframes glow{50%{box-shadow:inset 0 -3px 0 var(--edge),0 0 26px #F1D463b0}}
+@keyframes ring{0%{box-shadow:inset 0 -3px 0 var(--edge),0 0 0 0 var(--accent)}70%,100%{box-shadow:inset 0 -3px 0 var(--edge),0 0 0 9px transparent}}
+/* Scores and buttons: borderless soft cards */
+html:not(.ascii) .chip,html:not(.ascii) .seasons,html:not(.ascii) .help,html:not(.ascii) .badge{border-color:transparent;background:var(--surface);box-shadow:0 2px 0 var(--surface-2)}
+html:not(.ascii) .chip strong{font-family:var(--round);font-weight:700;font-size:22px;line-height:1.25}
+html:not(.ascii) .chip span{font-size:9px}
+html:not(.ascii) button:hover{border-color:var(--line)}
+/* Basket: empty slots are sunken wells like the board, picked blooms sit on top */
+html:not(.ascii) .slot{border:0;background:color-mix(in srgb,var(--line) 30%,var(--surface-2));border-radius:var(--tile-r)}
+html:not(.ascii) .slot.next{background:var(--surface);box-shadow:inset 0 0 0 2px var(--accent)}
+html:not(.ascii) .slot.full{box-shadow:inset 0 -3px 0 var(--edge)}
+html:not(.ascii) .slot span{font-family:var(--round);font-size:12px}
+/* Garden island floats with a soft shadow under it */
+html:not(.ascii) #iso,html:not(.ascii) #isoBig{filter:drop-shadow(0 22px 18px var(--shade))}
+/* Sheets and toast */
+html:not(.ascii) .sheet,html:not(.ascii) .toast{border-color:transparent}
+html:not(.ascii) .alm,html:not(.ascii) .entry{border-color:transparent;background:var(--surface-2)}
+@container pane (max-width:250px) or (max-height:250px){html:not(.ascii) .board{--gap:5px}html:not(.ascii) .num{font-size:calc((100cqw - 3*var(--gap))/4*var(--ns,.15)*2.3)}}
+
+/* ===== ALIVE LAYER: playful motion for sprouting, growing, frost and thaw =====
+   Easy knobs: --bounce (how springy), --sway (how far plants lean in the breeze, degrees), --pop (merge squash amount). */
+:root{--bounce:cubic-bezier(.34,1.56,.64,1);--sway:3deg;--pop:1}
+/* Idle breeze: every plant leans gently, each on its own beat (--ph). Uses the separate 'rotate' property so it never fights the hops below. */
+html:not(.ascii) .face img{transform-origin:50% 88%;animation:breeze 3.8s ease-in-out var(--ph,0ms) infinite}
+@keyframes breeze{0%,100%{rotate:calc(var(--sway)*-1)}50%{rotate:var(--sway)}}
+html:not(.ascii) .frozen .face img{animation:none}
+/* Sprout: a new seed squashes up out of the soil */
+.spawn .face{animation:sprout 420ms var(--bounce)}
+@keyframes sprout{0%{opacity:0;transform:scale(.25,.1) translateY(40%)}45%{opacity:1;transform:scale(.88,1.16)}70%{transform:scale(1.07,.94)}100%{transform:none}}
+html:not(.ascii) .spawn .face img{animation:poke 520ms var(--bounce),breeze 3.8s ease-in-out var(--ph,0ms) infinite}
+@keyframes poke{0%,25%{translate:0 45%;scale:.6 .1}60%{translate:0 -10%;scale:.95 1.15}100%{translate:0 0;scale:1}}
+/* Grow (merge): jelly squash and stretch, the plant hops, the number pops */
+.merge .face{animation:jelly 460ms var(--bounce)}
+@keyframes jelly{0%{transform:scale(1)}25%{transform:scale(calc(1 + .2*var(--pop)),calc(1 - .16*var(--pop)))}50%{transform:scale(calc(1 - .1*var(--pop)),calc(1 + .12*var(--pop)))}75%{transform:scale(1.04,.97)}100%{transform:none}}
+html:not(.ascii) .merge .face img,html:not(.ascii) .sunny .face img{animation:hop 560ms var(--bounce),breeze 3.8s ease-in-out var(--ph,0ms) infinite}
+@keyframes hop{0%{translate:0 20%;scale:.7 .7}40%{translate:0 -16%;scale:1.12 1.12}70%{translate:0 2%;scale:1.02 .95}100%{translate:0 0;scale:1}}
+.merge .num,.sunny .num,.debut .num{animation:numpop 480ms var(--bounce)}
+@keyframes numpop{0%{scale:1.9;rotate:-8deg}60%{scale:.92;rotate:3deg}100%{scale:1;rotate:0deg}}
+/* A soft ring ripples out from every grow */
+.tile:after{content:'';position:absolute;inset:0;border-radius:var(--tile-r,11px);pointer-events:none;opacity:0;border:3px solid var(--rc,#FFFFFF)}
+.merge:after{--rc:color-mix(in srgb,var(--bg) 40%,#FFFFFF);animation:ripple 520ms ease-out}
+.sunny:after{--rc:#F1D463;animation:ripple 700ms ease-out}
+@keyframes ripple{0%{opacity:.9;transform:scale(.85)}100%{opacity:0;transform:scale(1.35)}}
+/* Sunlit grow: a bigger jelly plus a warm flash */
+.sunny .face{animation:sunjelly 620ms var(--bounce)}
+@keyframes sunjelly{0%{transform:scale(1);filter:brightness(1)}25%{transform:scale(1.28,.8);filter:brightness(1.3)}50%{transform:scale(.9,1.16)}75%{transform:scale(1.05,.97)}100%{transform:none;filter:none}}
+/* First ever bloom of a kind: a happy little twirl hop */
+.debut .face{animation:debut 760ms var(--bounce)}
+@keyframes debut{0%{transform:scale(1)}20%{transform:scale(1.18,.82)}45%{transform:translateY(-14%) rotate(-7deg) scale(.95,1.1)}65%{transform:translateY(-6%) rotate(5deg)}85%{transform:translateY(0) rotate(-2deg) scale(1.03,.97)}100%{transform:none}}
+/* Frost: the bloom shivers as ice snaps on. Thaw: the ice cracks, lifts and melts away */
+.newice .face{animation:shiver 420ms linear}
+@keyframes shiver{0%,100%{transform:none}15%{transform:translateX(-4%) rotate(-2deg)}35%{transform:translateX(4%) rotate(2deg)}55%{transform:translateX(-3%)}75%{transform:translateX(2%)}}
+.newice .ice{animation:frost 420ms var(--bounce)}
+.ice.melt{animation:melt 640ms ease-in forwards}
+@keyframes melt{0%{opacity:1}30%{opacity:1;transform:scale(1.06);filter:brightness(1.25)}100%{opacity:0;transform:scale(1.2) translateY(8%)}}
+.thaw .face{animation:jelly 460ms var(--bounce) 180ms}
+/* Petals and sparkles: fling out, then drift down with a spin */
+.petal{position:absolute;width:5px;height:5px;background:var(--c);border-radius:60% 0;animation:burst var(--t,760ms) cubic-bezier(.2,.7,.4,1) forwards}
+@keyframes burst{0%{transform:translate(0,0) scale(.3) rotate(0deg);opacity:1}35%{transform:translate(var(--dx),var(--dy)) scale(1) rotate(calc(var(--r)*.4))}100%{transform:translate(calc(var(--dx)*1.2),calc(var(--dy) + var(--fall))) scale(.5) rotate(var(--r));opacity:0}}
+.spark{position:absolute;width:var(--z);height:var(--z);background:var(--c);clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%);animation:twinkle 620ms ease-out var(--d,0ms) both}
+@keyframes twinkle{0%{transform:scale(0) rotate(0deg);opacity:1}45%{transform:scale(1.3) rotate(45deg);opacity:1}100%{transform:scale(0) rotate(90deg);opacity:0}}
+/* Basket: a pick drops in with a bounce */
+.slot.landed{animation:drop 460ms var(--bounce)}
+@keyframes drop{0%{transform:translateY(-40%) scale(.7);opacity:0}55%{transform:translateY(4%) scale(1.06,.92);opacity:1}100%{transform:none}}
 </style>
 </head>
 <body>
@@ -357,11 +442,12 @@ button[aria-pressed="false"]{color:var(--muted)}
 const KEY='bloom2048.v2',LEN=20,SLOTS=5,PLOTS=49;
 // A year is four seasons of LEN moves. Each season bends one rule.
 const SEASONS=[
- {name:'Spring',c:'#7FB8D9',art:'drop',rule:'Frost thaws',how:'All frost melts.',w:['#16202A','#1F2D3A','#1B2733','#314556','#E4EEF5','#8AA3B5']},
- {name:'Summer',c:'#F2C94C',art:'sun', rule:'Sunlit merges grow twice',how:'A sunbeam crosses the board. Merges inside it grow two stages.',w:['#211D12','#2E2819','#282316','#4A4026','#F3ECD8','#B0A27A']},
- {name:'Autumn',c:'#E8873A',art:'leaf',rule:'Merges bank a bonus',how:'Every merge banks its value as a bonus on top of your harvest.',w:['#1F150E','#2A1E14','#251A11','#4A3521','#F2E6D6','#B99B7C']},
- {name:'Winter',c:'#B9A9D9',art:'snow',rule:'Frost pins blooms',how:'Frost pins blooms in place. Merge beside one to free it.',w:['#1E1826','#2A2233','#251F2D','#3D3448','#EDE7F2','#9B8FA8']}
+ {name:'Spring',c:'#C9588F',art:'drop',rule:'Frost thaws',how:'All frost melts.',w:['#E8EFDF','#F5F8EF','#DFE7D2','#BFCEAA','#3F5430','#7A8C69'],ac:'#7FB8D9',a:['#16202A','#1F2D3A','#1B2733','#314556','#E4EEF5','#8AA3B5']},
+ {name:'Summer',c:'#B8901C',art:'sun', rule:'Sunlit merges grow twice',how:'A sunbeam crosses the board. Merges inside it grow two stages.',w:['#EEF0DA','#F8F8EC','#E5E8CC','#C8D09C','#46532B','#838B60'],ac:'#F2C94C',a:['#211D12','#2E2819','#282316','#4A4026','#F3ECD8','#B0A27A']},
+ {name:'Autumn',c:'#C4693C',art:'leaf',rule:'Merges bank a bonus',how:'Every merge banks its value as a bonus on top of your harvest.',w:['#F0EADB','#F9F5EC','#E8E0CC','#D3C6A3','#4F4A2E','#8C8362'],ac:'#E8873A',a:['#1F150E','#2A1E14','#251A11','#4A3521','#F2E6D6','#B99B7C']},
+ {name:'Winter',c:'#6F8FB0',art:'snow',rule:'Frost pins blooms',how:'Frost pins blooms in place. Merge beside one to free it.',w:['#E5ECE7','#F4F7F4','#DBE4DE','#B8C8BD','#3D5243','#788A7D'],ac:'#B9A9D9',a:['#1E1826','#2A2233','#251F2D','#3D3448','#EDE7F2','#9B8FA8']}
 ];
+// w = the light sage world (pixel theme), c = its accent. a/ac = the night world kept for the ASCII theme.
 const WORLD=['--void','--surface','--surface-2','--line','--text','--muted'];
 const ICON={
  drop:['....x....','....x....','...xxx...','...xxx...','..xxxxx..','.xxxxxxx.','.xXxxxxx.','.xxxxxxx.','..xxxxx..'],
@@ -388,29 +474,29 @@ const ART={
 };
 // value → look. The last tier repeats for anything past it.
 const TIERS=[
- {v:2,   name:'Seed',        art:'seed',     bg:'#EEE6F4',ink:'#5B4B70',p:'#CFA67D',P:'#A47A52'},
- {v:4,   name:'Sprout',      art:'sprout',   bg:'#E3F1E3',ink:'#3F6150'},
- {v:8,   name:'Seedling',    art:'seedling', bg:'#D5EDE4',ink:'#2F5A50'},
- {v:16,  name:'Bud',         art:'bud',      bg:'#F8E0EA',ink:'#7A3A55',p:'#EC8FAE',P:'#C9628A'},
- {v:32,  name:'Tulip',       art:'tulip',    bg:'#FCE5D6',ink:'#7A402C',p:'#F08A6C',P:'#C9583F'},
- {v:64,  name:'Daisy',       art:'daisy',    bg:'#D6E6F8',ink:'#34506E'},
- {v:128, name:'Toadstool',   art:'toadstool',bg:'#ECE2F8',ink:'#4E3C70',p:'#E8707F',P:'#B44E5E'},
- {v:256, name:'Lavender',    art:'lavender', bg:'#DFE6FA',ink:'#384680',p:'#9C82D6',P:'#7357B3'},
- {v:512, name:'Potted rose', art:'rose',     bg:'#D3EEEA',ink:'#285A55',p:'#F29BB7',P:'#CF6990'},
- {v:1024,name:'Cherry bough',art:'cherry',   bg:'#E6DFF7',ink:'#4A3C70',p:'#F7AFC6',P:'#E28AAB'},
- {v:2048,name:'Moon tree',   art:'moontree', bg:'#3B2F55',ink:'#F3E9FF',p:'#FFC6D8',P:'#F29AB9',night:true},
- {v:4096,name:'Moonrise',    art:'moonrise', bg:'#2A2142',ink:'#FFF1BF',night:true}
+ {v:2,   name:'Seed',        art:'seed',     bg:'#E4EBD6',ink:'#3F5430',p:'#CFA67D',P:'#A47A52'},
+ {v:4,   name:'Sprout',      art:'sprout',   bg:'#C8DAAD',ink:'#3F5430'},
+ {v:8,   name:'Seedling',    art:'seedling', bg:'#EDC9D9',ink:'#3F5430'},
+ {v:16,  name:'Bud',         art:'bud',      bg:'#DFA5C2',ink:'#3F5430',p:'#FBEFF4',P:'#F2C9DA'},
+ {v:32,  name:'Tulip',       art:'tulip',    bg:'#D871A6',ink:'#3F5430',p:'#F6D863',P:'#D9AE34'},
+ {v:64,  name:'Daisy',       art:'daisy',    bg:'#F1D463',ink:'#3F5430'},
+ {v:128, name:'Toadstool',   art:'toadstool',bg:'#F3E3A6',ink:'#3F5430',p:'#E8707F',P:'#B44E5E'},
+ {v:256, name:'Lavender',    art:'lavender', bg:'#B4CC92',ink:'#33461F',p:'#9C82D6',P:'#7357B3'},
+ {v:512, name:'Potted rose', art:'rose',     bg:'#F7E9EF',ink:'#3F5430',p:'#D871A6',P:'#B24F84'},
+ {v:1024,name:'Cherry bough',art:'cherry',   bg:'#8FB070',ink:'#FBF8EC',p:'#F7C6DA',P:'#E28AAB'},
+ {v:2048,name:'Moon tree',   art:'moontree', bg:'#4E6A3C',ink:'#FBF4D2',p:'#FFC6D8',P:'#F29AB9',night:true},
+ {v:4096,name:'Moonrise',    art:'moonrise', bg:'#36492A',ink:'#F1D463',night:true}
 ];
 const tierOf=v=>TIERS.find(t=>t.v===v)||TIERS[TIERS.length-1];
 const hex=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
 const mix=(a,b,k)=>'#'+hex(a).map((x,i)=>Math.round(x+(hex(b)[i]-x)*k).toString(16).padStart(2,'0')).join('');
-TIERS.forEach(t=>{t.soil=t.night?mix(t.bg,'#000000',.3):mix(t.bg,'#2B2238',.2);t.edge=t.night?mix(t.bg,'#000000',.35):mix(t.bg,'#2B2238',.28)});
-const inkOf=(t,ch,locked)=>locked?'#3D3448':ch==='p'?t.p:ch==='P'?t.P:ch==='d'?t.soil:INK[ch];
+TIERS.forEach(t=>{t.soil=t.night?mix(t.bg,'#000000',.3):mix(t.bg,'#3F5430',.18);t.edge=t.night?mix(t.bg,'#000000',.35):mix(t.bg,'#3F5430',.22)});
+const inkOf=(t,ch,locked)=>locked?'#A9B895':ch==='p'?t.p:ch==='P'?t.P:ch==='d'?t.soil:INK[ch];
 const spriteCache={};
 function sprite(t,locked){const k=t.v+(locked?'L':'');if(spriteCache[k])return spriteCache[k];const c=document.createElement('canvas');c.width=c.height=12;const x=c.getContext('2d');
  ART[t.art].forEach((row,r)=>[...row].forEach((ch,col)=>{if(ch==='.')return;x.fillStyle=inkOf(t,ch,locked);x.fillRect(col,r,1,1)}));
  return spriteCache[k]=c.toDataURL()}
-function icon(s){if(s.url)return s.url;const c=document.createElement('canvas');c.width=c.height=9;const x=c.getContext('2d'),dark=mix(s.c,'#1E1826',.35);
+function icon(s){if(s.url)return s.url;const c=document.createElement('canvas');c.width=c.height=9;const x=c.getContext('2d'),dark=mix(s.c,'#3F5430',.35);
  ICON[s.art].forEach((row,r)=>[...row].forEach((ch,col)=>{if(ch==='.')return;x.fillStyle=ch==='X'?dark:s.c;x.fillRect(col,r,1,1)}));return s.url=c.toDataURL()}
 // Control icons: 9×9 pixel glyphs drawn as SVG in the button's own text color, so they follow the season and the disabled state.
 const GLYPH={
@@ -491,15 +577,15 @@ let cell=90,step=100;
 function measure(){const w=board.clientWidth,g=parseFloat(getComputedStyle(board).getPropertyValue('--gap'))||10;cell=(w-3*g)/4;step=cell+g}
 const pos=(el,i)=>el.style.transform=`translate(calc(${i%4}*(100% + var(--gap))),calc(${Math.floor(i/4)}*(100% + var(--gap))))`;
 function tile(v,i,kind){const t=tierOf(v),ice=state.frozen.includes(i),el=document.createElement('div');el.className='tile '+kind+(t.night?' night':'')+(ice?' frozen':'');el.dataset.index=i;el.setAttribute('role','img');el.setAttribute('aria-label',`${t.name}, ${v}${ice?', frozen':''}, row ${Math.floor(i/4)+1} column ${i%4+1}`);
- el.style.cssText+=`${skin(t)};--ns:${String(v).length>=4?.12:String(v).length===3?.135:.15}`;
- el.innerHTML=`<div class="face">${pic(t)}<span class="num">${v}</span>${ice?'<i class="ice"></i>':''}</div>`;pos(el,i);return el}
+ el.style.cssText+=`${skin(t)};--ph:${-((i*731+v*37)%3800)}ms;--ns:${String(v).length>=4?.12:String(v).length===3?.135:.15}`;
+ const melt=!ice&&kind.includes('thaw');el.innerHTML=`<div class="face">${pic(t)}<span class="num">${v}</span>${ice?'<i class="ice"></i>':melt?'<i class="ice melt"></i>':''}</div>`;pos(el,i);return el}
 const biggest=()=>state.grid.reduce((a,v,i)=>v>(state.grid[a]||0)?i:a,0);
 
 const seaEls=SEASONS.map(s=>{const el=document.createElement('span');el.className='sea';el.style.setProperty('--c',s.c);el.innerHTML=`${sic(s)}<i class="track"><i class="fill"></i></i>`;$('seasons').append(el);return el});
 function renderSeasons(){const m=state.moves,s=seasonOf(m),sm=m%LEN;$('yr').innerHTML='Y<i>ear </i>'+yearOf(m);
  seaEls.forEach((el,k)=>{el.classList.toggle('now',k===s);el.classList.toggle('past',k<s);el.querySelector('.fill').style.width=(k<s?100:k===s?Math.max(5,sm/LEN*100):0)+'%'});
  // The ASCII theme keeps each season's world but sinks its grounds toward terminal black.
- const root=document.documentElement.style,w=state.ascii?SEASONS[s].w.map((c,k)=>k<3?mix(c,'#000000',.55):c):SEASONS[s].w;root.setProperty('--accent',SEASONS[s].c);w.forEach((c,k)=>root.setProperty(WORLD[k],c));
+ const root=document.documentElement.style,w=state.ascii?SEASONS[s].a.map((c,k)=>k<3?mix(c,'#000000',.55):c):SEASONS[s].w;root.setProperty('--accent',state.ascii?SEASONS[s].ac:SEASONS[s].c);w.forEach((c,k)=>root.setProperty(WORLD[k],c));
  document.querySelector('meta[name=theme-color]').content=w[0];
  $('seasons').setAttribute('aria-label',`Year ${yearOf(m)}, ${SEASONS[s].name}: ${SEASONS[s].rule}. ${LEN-sm} moves until ${SEASONS[(s+1)%4].name}. Open almanac.`)}
 // The basket is a live preview: the five highest blooms on the board right now, which is what the run is worth if it ended here.
@@ -510,8 +596,9 @@ function renderBasket(){const box=$('basket'),top=top5();box.replaceChildren();
   box.append(b)}
  lastTop=top;box.setAttribute('aria-label','Harvest so far: '+(top.length?top.map(v=>tierOf(v).name+' '+v).join(', '):'nothing yet')+(state.bonus?`, plus ${state.bonus} autumn bonus`:''))}
 function paintSel(){isoKick(0)}
-function render(spawned=-1,merged=[],sunny=[],iced=-1){layer.replaceChildren();
- state.grid.forEach((v,i)=>{if(v)layer.append(tile(v,i,(sunny.includes(i)?'sunny':merged.includes(i)?'merge':i===spawned?'spawn':'')+(i===iced?' newice':'')))});
+let wasFrozen=[];
+function render(spawned=-1,merged=[],sunny=[],iced=-1){layer.replaceChildren();const thawed=wasFrozen.filter(i=>!state.frozen.includes(i)&&state.grid[i]);wasFrozen=[...state.frozen];
+ state.grid.forEach((v,i)=>{if(v)layer.append(tile(v,i,(sunny.includes(i)?'sunny':merged.includes(i)?'merge':i===spawned?'spawn':'')+(i===iced?' newice':'')+(thawed.includes(i)&&!merged.includes(i)?' thaw':'')))});
  const bm=$('beam'),b=state.beam;bm.hidden=!b;if(b){bm.className='beam '+b.t;bm.style.setProperty('--n',b.n)}
  $('score').textContent=fmt(total());$('best').textContent=fmt(state.best);$('undo').disabled=!state.undo||busy;
  applyTheme();
@@ -519,7 +606,14 @@ function render(spawned=-1,merged=[],sunny=[],iced=-1){layer.replaceChildren();
 function showOverlay(){const show=state.done,was=$('overlay').hidden;$('overlay').hidden=!show;board.inert=show;if(!show)return;
  const t=total();$('ovLabel').textContent=t>state.best?'BEST HARVEST':`YEAR ${yearOf(state.moves)} HARVEST`;$('ovTotal').textContent=fmt(t);$('ovSub').hidden=!state.bonus;$('ovSub').textContent=`${fmt(t-state.bonus)} + ${fmt(state.bonus)} AUTUMN`;$('ovUndo').hidden=!state.undo;
  if(was){$('live').textContent=`No moves left. Harvest ${t}.`;$('plant').focus()}}
-function burst(i,v,sun){if(reduce.matches)return;measure();const t=tierOf(v),cx=(i%4)*step+cell/2,cy=Math.floor(i/4)*step+cell/2,n=sun?14:7,z=Math.max(3,Math.min(5,cell/14));for(let k=0;k<n;k++){const a=k/n*Math.PI*2+Math.random()*.6,d=cell*((sun?.6:.42)+Math.random()*.25),p=document.createElement('i');p.className='petal';p.style.cssText=`left:${cx-z/2}px;top:${cy-z/2}px;width:${z}px;height:${z}px;--c:${sun&&k%2?'#F2C94C':k%3?petalColor(t):t.ink};--dx:${Math.cos(a)*d}px;--dy:${Math.sin(a)*d}px`;petals.append(p);setTimeout(()=>p.remove(),560)}}
+function burst(i,v,sun,debut){if(reduce.matches)return;measure();const t=tierOf(v),cx=(i%4)*step+cell/2,cy=Math.floor(i/4)*step+cell/2,n=sun||debut?16:9,z=Math.max(4,Math.min(7,cell/11));
+ // Petals: flung out and up, then they drift down spinning
+ for(let k=0;k<n;k++){const a=k/n*Math.PI*2+Math.random()*.5,d=cell*((sun||debut?.62:.45)+Math.random()*.25),zz=z*(.7+Math.random()*.6),p=document.createElement('i');p.className='petal';
+  p.style.cssText=`left:${cx-zz/2}px;top:${cy-zz/2}px;width:${zz}px;height:${zz}px;--c:${sun&&k%2?'#F1D463':k%3?petalColor(t):t.ink};--dx:${Math.cos(a)*d}px;--dy:${Math.sin(a)*d-cell*.12}px;--fall:${cell*(.25+Math.random()*.25)}px;--r:${(Math.random()<.5?-1:1)*(180+Math.random()*260)}deg;--t:${680+Math.random()*260}ms`;petals.append(p);setTimeout(()=>p.remove(),1000)}
+ // Sparkles: a few twinkling stars around the tile
+ const m=sun||debut?6:3;for(let k=0;k<m;k++){const sp=document.createElement('i'),zz=z*(1.6+Math.random()),a=Math.random()*Math.PI*2,r=cell*(.3+Math.random()*.35);sp.className='spark';
+  sp.style.cssText=`left:${cx+Math.cos(a)*r-zz/2}px;top:${cy+Math.sin(a)*r-zz/2}px;--z:${zz}px;--c:${k%2?'#FFFFFF':'#F1D463'};--d:${k*70}ms`;petals.append(sp);setTimeout(()=>sp.remove(),900)}
+ if(debut){const el=layer.querySelector(`[data-index="${i}"]`);if(el){el.classList.remove('merge','sunny');void el.offsetWidth;el.classList.add('debut')}}}
 function flashPlus(n){const s=document.createElement('div');s.className='plus';s.textContent='+'+fmt(n);$('score').parentNode.append(s);setTimeout(()=>s.remove(),800)}
 function toast(html,ms=2400){const el=$('toast');el.innerHTML=html;el.hidden=false;el.style.animation='none';void el.offsetWidth;el.style.animation='';clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.hidden=true,ms)}
 function discover(v){const t=tierOf(v);toast(`<div class="swatch" style="background:${t.bg};${skin(t)}">${pic(t)}</div><div><small>NEW BLOOM · ${v}</small><b>${t.name}</b></div>`);sound('chime')}
@@ -565,7 +659,7 @@ function move(dir){if(busy||state.done)return false;sel=-1;const nx=plan(state.g
  nx.motions.forEach(({from,to})=>{const el=layer.querySelector(`[data-index="${from}"]`);if(el)pos(el,to)});
  isoMove(old,nx,walls,sp);
  const top=Math.max(2,...nx.merged.map(i=>nx.grid[i]));sound(nx.sunny.length?'sun':nx.merged.length?'merge':'slide',top);if(nx.merged.length)buzz(8);
- const finish=()=>{busy=false;render(sp,nx.merged,nx.sunny,iced);nx.merged.forEach(i=>burst(i,nx.grid[i],nx.sunny.includes(i)));
+ const finish=()=>{busy=false;render(sp,nx.merged,nx.sunny,iced);nx.merged.forEach(i=>burst(i,nx.grid[i],nx.sunny.includes(i),news.includes(nx.grid[i])));
   if(gain)flashPlus(gain);if(state.done)sound('over');if(iced>=0)sound('frost');if(turned)announce(s);else if(news.length)discover(Math.max(...news))};
  if(reduce.matches)finish();else setTimeout(finish,115);return true}
 // The garden follows the run. Every bloom type on the board grows there at least once, and every third move that merges adds one more of what was just made.
@@ -591,11 +685,12 @@ const iso=$('iso'),ix=iso.getContext('2d'),gnd=document.createElement('canvas');
 const cellXY=(gx,gy)=>[PW/2+(gx-gy)*TW/2,TOP+(gx+gy)*TH/2+TH/2];
 const RING=[];for(let gy=0;gy<G;gy++)for(let gx=0;gx<G;gx++)RING.push([gx,gy]);
 // Grass per season: two checker tones and a tuft color.
-const GRASS=[['#3B5C48','#365441','#4F7A62'],['#47683F','#41603A','#6A9152'],['#5C5838','#545033','#8A7240'],['#4E5969','#475262','#DCE6EE']];
+const GRASS=[['#9FBF80','#93B474','#D871A6'],['#A9C47E','#9DB971','#F1D463'],['#C2B57A','#B5A86E','#C4693C'],['#B4C6BA','#A8BCAE','#FFFFFF']];
+const GRASS_A=['#4F7A62','#6A9152','#8A7240','#DCE6EE']; // ASCII theme keeps its night tufts
 let gndKey='',mv=null,grow=null,isoUntil=0,isoRaf=0;
 function diamond(x,cx,cy,l,r){for(let k=0;k<TH;k++){const h=(k<TH/2?k+1:TH-k)*2;x.fillStyle=l;x.fillRect(cx-h,cy-TH/2+k,h,1);x.fillStyle=r;x.fillRect(cx,cy-TH/2+k,h,1)}}
 function drawGround(){const s=seasonOf(state.moves),key=s+'|'+state.garden.map(g=>g?1:0).join('');if(key===gndKey)return;gndKey=key;const x=gnd.getContext('2d'),[ga,gb,gt]=GRASS[s];x.clearRect(0,0,PW,PH);
- for(let gy=0;gy<G;gy++)for(let gx=0;gx<G;gx++){if(gx!==G-1&&gy!==G-1)continue;const[cx,cy]=cellXY(gx,gy);for(let d=DEPTH;d>0;d--)diamond(x,cx,cy+d,d>DEPTH-2?'#2C2030':'#3D2C32',d>DEPTH-2?'#35273A':'#4B363A')}
+ for(let gy=0;gy<G;gy++)for(let gx=0;gx<G;gx++){if(gx!==G-1&&gy!==G-1)continue;const[cx,cy]=cellXY(gx,gy);for(let d=DEPTH;d>0;d--)diamond(x,cx,cy+d,d>DEPTH-2?'#6E5A44':'#8A7155',d>DEPTH-2?'#5E4C39':'#7A6349')}
  for(let gy=0;gy<G;gy++)for(let gx=0;gx<G;gx++){const[cx,cy]=cellXY(gx,gy),alt=(gx+gy)%2,p=gy*G+gx;
   {const c=alt?ga:gb;diamond(x,cx,cy,c,c);x.fillStyle=gt;x.fillRect(cx-6+(p*7)%9,cy-1+(p*3)%3,1,2);x.fillRect(cx+2-(p*5)%7,cy+1-(p%2),1,2)}}
  state.garden.forEach((it,k)=>{if(!it)return;const[cx,cy]=cellXY(...RING[k]);x.fillStyle='#4E3B33';x.fillRect(cx-8,cy-2,16,5);x.fillRect(cx-5,cy-3,10,7)})}
@@ -603,15 +698,21 @@ const plantCache={};
 function plantCv(t,ice){const k=t.v+(ice?'i':'');if(plantCache[k])return plantCache[k];const c=document.createElement('canvas');c.width=c.height=24;const x=c.getContext('2d');let last=0;
  ART[t.art].forEach((row,r)=>[...row].forEach((ch,col)=>{if(ch==='.'||ch==='d')return;last=r;const ink=inkOf(t,ch);x.fillStyle=ice?mix(ink,'#D6EEFA',.6):ink;x.fillRect(col*2,r*2,2,2)}));
  return plantCache[k]={c,last,float:t.art==='moonrise'}}
-function drawPlant(x,v,cx,cy,dy,a,ice){const p=plantCv(tierOf(v),ice);cx=Math.round(cx);cy=Math.round(cy);x.globalAlpha=a*.3;x.fillStyle='#000';x.fillRect(cx-7,cy+1,14,3);x.globalAlpha=a;x.drawImage(p.c,cx-12,cy+(p.float?-6:3)-(p.last+1)*2+dy);x.globalAlpha=1}
+function drawPlant(x,v,cx,cy,dy,a,ice,sx=1,sy=1){const p=plantCv(tierOf(v),ice);cx=Math.round(cx);cy=Math.round(cy);x.globalAlpha=a*.3;x.fillStyle='#000';x.fillRect(cx-7,cy+1,14,3);x.globalAlpha=a;
+ const base=cy+(p.float?-6:3)-(p.last+1)*2+dy,h=(p.last+1)*2,w=Math.round(24*sx),hh=Math.round(24*sy);
+ // Squash and stretch from the soil line, so a sprout pops up rather than fading in
+ x.drawImage(p.c,cx-w/2,base+h-h*sy,w,hh);x.globalAlpha=1}
 function isoDraw(now){drawGround();const x=ix;x.clearRect(0,0,PW,PH);x.drawImage(gnd,0,0);
  const list=[];
  state.garden.forEach((it,k)=>{if(!it)return;const[cx,cy]=cellXY(...RING[k]);let dy=0,a=1;const n=grow?grow.idx.indexOf(k):-1;
-  if(n>=0){const q=(now-grow.t0-250-n*150)/380;if(q<0)return;if(q<1){a=Math.min(1,q*3);dy=-Math.round(Math.sin(q*Math.PI)*8+(1-q)*6)}}list.push([cy,cx,it.v,dy,a,false])});
+  let sx=1,sy=1;if(n>=0){const q=(now-grow.t0-250-n*150)/520;if(q<0)return;if(q<1){a=Math.min(1,q*4);dy=-Math.round(Math.sin(q*Math.PI)*6);
+   // springy grow: shoots up tall and thin, squashes, settles
+   const e=1-Math.pow(1-q,3)*Math.cos(q*9);sy=Math.max(.05,e);sx=1+(1-sy)*.35;
+   if(q<.45){x.globalAlpha=1-q/.45;x.fillStyle='#8A7155';for(let d=0;d<4;d++){const o=q*14+2;x.fillRect(Math.round(cx+(d<2?-1:1)*o*(d%2?1:.6)),Math.round(cy+1-q*6*(d%2?1:.5)),2,2)}x.globalAlpha=1}}}list.push([cy,cx,it.v,dy,a,false,sx,sy])});
  if(cat.k>=0){const walk=cat.from>=0&&now-cat.t0<CATWALK;let[cx,cy]=cellXY(...RING[cat.k]),dy=0;
   if(walk){const q=(now-cat.t0)/CATWALK,e=q*q*(3-2*q),a=cellXY(...RING[cat.from]);cx=a[0]+(cx-a[0])*e;cy=a[1]+(cy-a[1])*e;dy=-Math.round(Math.abs(Math.sin(q*Math.PI*4))*3)}
   list.push([cy+.5,cx,'cat',dy,walk])}
- list.sort((a,b)=>a[0]-b[0]).forEach(p=>p[2]==='cat'?drawCat(x,p[1],p[0],p[3],p[4],now):drawPlant(x,p[2],p[1],p[0],p[3],p[4],p[5]));
+ list.sort((a,b)=>a[0]-b[0]).forEach(p=>p[2]==='cat'?drawCat(x,p[1],p[0],p[3],p[4],now):drawPlant(x,p[2],p[1],p[0],p[3],p[4],p[5],p[6],p[7]));
  drawLife(x,now)}
 // Visitors arrive as the run climbs: the cat at the first Tulip (32), butterflies at the first Toadstool (128), fireflies at the first Potted rose (512).
 // Butterflies sit out the winter. While anything is flying, the garden keeps animating between moves.
@@ -641,7 +742,7 @@ function catTick(){if(cat.k>=0&&--cat.next<=0)catWalk()}
 function petCat(){if(cat.k<0)return;cat.nap=false;cat.pet=performance.now();unlockAudio();sound('purr');buzz(10);$('live').textContent='The cat purrs.';isoKick(900)}
 function drawCat(x,cx,cy,dy,walk,now){const c=catCv(cat.nap&&!walk?'nap':'sit');cx=Math.round(cx);cy=Math.round(cy);
  x.globalAlpha=.3;x.fillStyle='#000';x.fillRect(cx-8,cy+1,16,3);x.globalAlpha=1;x.drawImage(c,cx-(c.width>>1),cy+3-c.height+dy);
- if(cat.nap&&!walk){x.globalAlpha=.75;x.fillStyle='#EDE7F2';x.fillRect(cx+9,cy-15,4,1);x.fillRect(cx+11,cy-14,1,1);x.fillRect(cx+10,cy-13,1,1);x.fillRect(cx+9,cy-12,4,1);x.globalAlpha=1}
+ if(cat.nap&&!walk){x.globalAlpha=.75;x.fillStyle=getComputedStyle(document.documentElement).getPropertyValue('--text');x.fillRect(cx+9,cy-15,4,1);x.fillRect(cx+11,cy-14,1,1);x.fillRect(cx+10,cy-13,1,1);x.fillRect(cx+9,cy-12,4,1);x.globalAlpha=1}
  const q=(now-cat.pet)/800;if(q>=0&&q<1){const hx=cx-2,hy=cy-24-Math.round(q*8);x.globalAlpha=1-q*q;x.fillStyle='#F29BB7';x.fillRect(hx,hy,2,1);x.fillRect(hx+3,hy,2,1);x.fillRect(hx,hy+1,5,1);x.fillRect(hx+1,hy+2,3,1);x.fillRect(hx+2,hy+3,1,1);x.globalAlpha=1}}
 // The ASCII garden is the same island as text: 13 lines, one per diagonal, widest in the middle. Bare ground is punctuation in the season's grass color;
 // butterflies }|{ and fireflies * settle on bare ground and hop on a slow beat; the cat is ^.^ (or -.- asleep).
@@ -656,14 +757,14 @@ function asciiGarden(now){const s=seasonOf(state.moves),[nb,nf]=flock(),still=re
    row+=(k===cat.k?`<b data-cat style="color:${cat.coat.e==='#F2C94C'?'#F2C94C':cat.coat.k}">${now-cat.pet<800?'^w^':cat.nap?'-.-':'^.^'}</b>`
     :it?`<b style="color:${tierOf(it.v).ac}">${esc(tierOf(it.v).ag)}</b>`:over[k]||`<i>${[' . ',' , '," ' ",' . ',' " '][(k*7+3)%5]}</i>`)+'   '}
   lines.push(row.trimEnd())}
- const html=lines.join('\n'),a=$('isoA'),b=$('isoBigA');a.style.setProperty('--gt',GRASS[s][2]);b.style.setProperty('--gt',GRASS[s][2]);
+ const html=lines.join('\n'),a=$('isoA'),b=$('isoBigA');a.style.setProperty('--gt',GRASS_A[s]);b.style.setProperty('--gt',GRASS_A[s]);
  if(html!==agLast){agLast=html;a.innerHTML=html}
  if(!$('gview').hidden&&html!==agBig){agBig=html;b.innerHTML=html}}
 function isoLoop(now){isoRaf=0;if(state.ascii)asciiGarden(now);else{isoDraw(now);if(!$('gview').hidden){bx.clearRect(0,0,PW,PH);bx.drawImage(iso,0,0)}}if(now<isoUntil||aloft())isoRaf=requestAnimationFrame(isoLoop)}
 document.addEventListener('visibilitychange',()=>isoKick(0));
 function isoKick(ms){isoUntil=Math.max(isoUntil,performance.now()+ms);if(!isoRaf)isoRaf=requestAnimationFrame(isoLoop)}
 function isoMove(){}
-function isoPlant(idx){if(idx.includes(cat.k))catWalk();if(!idx.length||reduce.matches){grow=null;isoKick(0);return}grow={idx,t0:performance.now()};isoKick(700+idx.length*150)}
+function isoPlant(idx){if(idx.includes(cat.k))catWalk();if(!idx.length||reduce.matches){grow=null;isoKick(0);return}grow={idx,t0:performance.now()};isoKick(950+idx.length*150)}
 // Tap the island to open it large, over a dimmed game. In the large view, tap the cat (or right beside it) to pet it.
 const big=$('isoBig'),bx=big.getContext('2d');
 function openGarden(){const n=state.garden.filter(Boolean);$('vCount').textContent=`${n.length} OF ${PLOTS} PLANTED · ${fmt(n.reduce((a,b)=>a+b.pts,0))}`;$('gview').hidden=false;isoKick(0);$('vClose').focus({preventScroll:true})}
@@ -730,10 +831,10 @@ for(let i=0;i<16;i++){const c=document.createElement('div');c.className='cell';d
    if(!still){if(s===0){f.y+=f.v*3;f.x-=f.v*.6}else if(s===1){f.y-=f.v*.14;f.x+=Math.sin(t/2400+f.s)*.18}else if(s===2){f.y+=f.v*.5;f.x+=.3+Math.sin(t/900+f.s)*.6}else{f.y+=f.v*.3;f.x+=Math.sin(t/1600+f.s)*.3}
     if(f.y<-10){f.y=H+4;f.x=Math.random()*W}if(f.y>H+10){f.y=-6;f.x=Math.random()*W}if(f.x<-10)f.x=W+4;if(f.x>W+10)f.x=-6}
    const tw=.5+.5*Math.sin(t/900+f.s*3),px=Math.round(f.x),py=Math.round(f.y);
-   if(s===0){x.globalAlpha=.2;x.fillStyle='#7FB8D9';x.fillRect(px,py,2,f.z*3)}
-   else if(s===1){x.globalAlpha=.12+.24*tw;x.fillStyle=f.z===3?'#F2C94C':'#F6E3A1';x.fillRect(px,py,f.z,f.z)}
+   if(s===0){x.globalAlpha=.35;x.fillStyle='#7FA8C9';x.fillRect(px,py,2,f.z*3)}
+   else if(s===1){x.globalAlpha=.25+.35*tw;x.fillStyle=f.z===3?'#E5B92F':'#F1D463';x.fillRect(px,py,f.z,f.z)}
    else if(s===2){x.globalAlpha=.34;x.fillStyle=f.z===3?'#E8873A':'#C9583F';x.fillRect(px,py,f.z+1,f.z)}
-   else{x.globalAlpha=.24+.2*tw;x.fillStyle='#EDE7F2';x.fillRect(px,py,f.z,f.z)}});
+   else{x.globalAlpha=.3+.25*tw;x.fillStyle='#A9BCD0';x.fillRect(px,py,f.z,f.z)}});
   x.globalAlpha=1;if(!still)requestAnimationFrame(draw)}
  size();addEventListener('resize',size);requestAnimationFrame(draw)})();
 
